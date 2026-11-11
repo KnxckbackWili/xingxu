@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useVisiblePolling } from "../sync/useVisiblePolling";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Input, Modal, Tag, message } from "antd";
 import {
@@ -35,11 +36,10 @@ export function Templates() {
       .then((v) => {
         setRows(list(v));
         setLoaded(true);
+        setError("");
       })
       .catch((e) => setError(e.message));
-  useEffect(() => {
-    void load();
-  }, []);
+  useVisiblePolling(load);
   return (
     <>
       <PageTitle
@@ -179,11 +179,12 @@ export function TemplateEditor() {
     [tab, setTab] = useState("work");
   const load = () =>
     api(`/templates/${id}`)
-      .then(setData)
+      .then((value) => {
+        setData(value);
+        setError("");
+      })
       .catch((e) => setError(e.message));
-  useEffect(() => {
-    void load();
-  }, [id]);
+  useVisiblePolling(load, id);
   if (!data) return <Loading error={error} />;
   const t = data.template || data;
   const rows = (data.rows || []) as Row[];
@@ -329,11 +330,12 @@ export function VehicleTypes() {
     [error, setError] = useState("");
   const load = () =>
     api("/vehicle-types")
-      .then((v) => setRows(list(v)))
+      .then((v) => {
+        setRows(list(v));
+        setError("");
+      })
       .catch((e) => setError(e.message));
-  useEffect(() => {
-    void load();
-  }, []);
+  useVisiblePolling(load);
   const save = async (r: Row, k: string, f: any, v: any) => {
     await patch(`/vehicle-types/${r.id}`, { [k]: { from: f, to: v } });
     await load();
