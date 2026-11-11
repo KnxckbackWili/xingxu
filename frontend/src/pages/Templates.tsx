@@ -39,9 +39,9 @@ export function Templates() {
   return (
     <>
       <PageTitle
-        eyebrow="标准清单"
+        eyebrow="标准事项"
         title="模板"
-        description="把常用工作留下来，下一个项目直接开始。"
+        description="把常用事项和子事项留下来，下一个项目直接开始。"
         actions={
           <Button
             type="primary"
@@ -71,9 +71,7 @@ export function Templates() {
                   <ArrowRightOutlined />
                 </h2>
               </Link>
-              <p>
-                {t.note || "工作、资料、车辆环节和物品，一份模板准备齐全。"}
-              </p>
+              <p>{t.note || "工作、资料、车辆环节和物品，按事项关系组织。"}</p>
               <div className="template-counts">
                 {[
                   ["step", "车辆环节"],

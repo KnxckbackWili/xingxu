@@ -129,6 +129,7 @@ export function EditableCell({
         <div className="edit-input">
           {type === "select" ? (
             <Select
+              aria-label={label}
               autoFocus
               showSearch
               value={draft || undefined}

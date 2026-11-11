@@ -1,4 +1,4 @@
-"""Unified chapter template, retaining the editable content of the original AGV template."""
+"""Editable AGV items with optional grouping, retaining the original template content."""
 from uuid import uuid4
 from app.models import Template, TemplateRow
 
@@ -450,7 +450,7 @@ DEFAULT_CONTENT = [('启动准备',
 
 
 def seed_default_template(db):
-    template = Template(name='AGV 标准实施模板', note='按章节统一编排工作、车辆环节、资料与物品，可按项目选择可选事项')
+    template = Template(name='AGV 标准实施模板', note='工作、车辆环节、资料与物品可自由拆分子事项，可按项目选择可选内容')
     db.add(template)
     db.flush()
     for index, (title, rows) in enumerate(DEFAULT_CONTENT):

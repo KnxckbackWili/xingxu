@@ -1,4 +1,4 @@
-"""可编排章节的统一事项模板，复制到项目后不再联动。"""
+"""任意层级的统一事项模板，复制到项目后不再联动。"""
 from datetime import timedelta
 from copy import deepcopy
 import json
@@ -64,7 +64,7 @@ def values_checked(payload, *, row=False, create=False):
             value = validate_entries(key, value)
         elif key == "parent_id":
             if value is not None and (not isinstance(value, str) or not 1 <= len(value) <= 36):
-                raise HTTPException(422, "所属章节编号无效")
+                raise HTTPException(422, "上级事项编号无效")
         elif key in {"optional", "per_vehicle"}:
             if not isinstance(value, bool):
                 raise HTTPException(422, "可选和每台车须为布尔值")
@@ -140,16 +140,18 @@ def create_template(payload: dict, user: User = Depends(get_current_user), db: S
 def _import_rows(wb):
     from app.services.excel_io import parse_bool
     rows, errors = [], []
-    if "章节内容" in wb.sheetnames:
-        values, invalid = read_sheet(wb["章节内容"], TREE_COLUMNS, {"number", "kind", "name"})
-        errors.extend([{**e, "sheet": "章节内容"} for e in invalid])
+    sheet_name = next((name for name in ('事项内容', '章节内容') if name in wb.sheetnames), None)
+    if sheet_name:
+        values, invalid = read_sheet(wb[sheet_name], TREE_COLUMNS, {"number", "kind", "name"})
+        errors.extend([{**e, "sheet": sheet_name} for e in invalid])
         numbers, pending = {}, []
         reverse_kinds = {label: kind for kind, label in ROW_KINDS.items()}
+        reverse_kinds["章节"] = "chapter"  # Earlier exported group labels.
         for value in values:
             try:
                 number = str(value.get("number") or "").strip()
                 if not number or len(number) > 50 or number in numbers:
-                    raise ValueError("章节编号不能为空或重复，且最多 50 个字符")
+                    raise ValueError("事项编号不能为空或重复，且最多 50 个字符")
                 rid = str(uuid4())
                 fields = {key: value[key] for key in ROW_FIELDS - {"parent_id"} if key in value}
                 fields["kind"] = reverse_kinds.get(fields["kind"], fields["kind"])
@@ -166,16 +168,16 @@ def _import_rows(wb):
                 numbers[number] = rid
                 pending.append((fields, str(value.get("parent_number") or "").strip(), value["_row"]))
             except (ValueError, TypeError, HTTPException) as error:
-                errors.append({"sheet": "章节内容", "row": value["_row"], "message": str(error.detail if isinstance(error, HTTPException) else error)})
+                errors.append({"sheet": sheet_name, "row": value["_row"], "message": str(error.detail if isinstance(error, HTTPException) else error)})
         for fields, parent, line in pending:
             if parent and parent not in numbers:
-                errors.append({"sheet": "章节内容", "row": line, "message": "上级编号不存在"})
+                errors.append({"sheet": sheet_name, "row": line, "message": "上级编号不存在"})
             fields["parent_id"] = numbers.get(parent)
         if not errors:
             try:
                 validate_tree(rows)
             except HTTPException as error:
-                errors.append({"sheet": "章节内容", "row": 0, "message": str(error.detail)})
+                errors.append({"sheet": sheet_name, "row": 0, "message": str(error.detail)})
         return rows, errors
     # Earlier 4.0 workbooks remain importable with no hierarchy.
     for kind, title in KINDS.items():
@@ -201,7 +203,7 @@ def _insert_tree(db, template, rows, user):
     while pending:
         ready = [row for row in pending if row.get("parent_id") is None or row["parent_id"] in inserted]
         if not ready:
-            raise HTTPException(422, "章节结构无效")
+            raise HTTPException(422, "事项结构无效")
         for fields in ready:
             db.add(TemplateRow(template_id=template.id, created_by=user.id, **fields))
             db.flush()
@@ -310,7 +312,7 @@ def export_template(tid: str, user: User = Depends(get_current_user), db: Sessio
                 **{field: json.dumps(row[field], ensure_ascii=False) for field in NESTED_FIELDS}} for row in tree]
     if any(len(row[field]) > 32767 for row in content for field in NESTED_FIELDS):
         raise HTTPException(422, '单个事项的检查点或资料内容超出 Excel 单元格限制，请拆分事项后再导出')
-    data = workbook_bytes([('章节内容', TREE_COLUMNS, content)] +
+    data = workbook_bytes([('事项内容', TREE_COLUMNS, content)] +
                           [(title, COLS[kind], [serialize(r) for r in rows if r.kind == kind]) for kind, title in KINDS.items()])
     return xlsx_response(data, template.name + ".xlsx")
 
@@ -355,7 +357,7 @@ def reorder(tid: str, payload: dict, user: User = Depends(get_current_user), db:
     # sibling list would collide with unseen rows and silently reshuffle collaborators' work.
     parents = {rows[rid].parent_id for rid in ids}
     if any({r.id for r in rows.values() if r.parent_id == parent} - set(ids) for parent in parents):
-        raise HTTPException(409, "章节内容已变化，请刷新后调整顺序")
+        raise HTTPException(409, "事项内容已变化，请刷新后调整顺序")
     counts = {}
     for rid in ids:
         row = rows[rid]
@@ -417,7 +419,7 @@ def restore_row(tid: str, rid: str, user: User = Depends(get_current_user), db: 
     if row.parent_id:
         parent = db.get(TemplateRow, row.parent_id)
         if not parent or parent.deleted_at:
-            raise HTTPException(409, "请先恢复所属章节")
+            raise HTTPException(409, "请先恢复上级事项")
     if row.deleted_at:
         rows = db.query(TemplateRow).filter_by(template_id=tid).all()
         restored_ids = descendant_ids(rows, rid)

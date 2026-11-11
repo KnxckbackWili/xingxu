@@ -83,7 +83,7 @@ def test_optional_selection_is_applied_and_invalid_selection_is_atomic(client):
     assert not any(row['name'] == '不应写入的项目' for row in client.get('/api/overview').json()['projects'])
 
 
-def test_tree_rejects_cycles_cross_template_parent_and_nonchapter_parent(client):
+def test_tree_rejects_cycles_and_cross_template_parent_but_accepts_work_parent(client):
     tid = template(client)['id']
     a = add(client, tid, 'chapter', '父章')
     b = add(client, tid, 'chapter', '子章', parent_id=a['id'])
@@ -92,8 +92,9 @@ def test_tree_rejects_cycles_cross_template_parent_and_nonchapter_parent(client)
     assert update(client, tid, a, parent_id=b['id']).status_code == 422
     assert update(client, tid, a, parent_id=a['id']).status_code == 422
     assert update(client, tid, b, parent_id=foreign['id']).status_code == 422
-    assert update(client, tid, b, parent_id=work['id']).status_code == 422
-    assert update(client, tid, a, kind='work').status_code == 422
+    assert update(client, tid, a, kind='work').status_code == 200
+    assert next(row for row in tree(client, tid) if row['id'] == b['id'])['parent_id'] == a['id']
+    assert update(client, tid, b, parent_id=work['id']).status_code == 200
     assert next(row for row in tree(client, tid) if row['id'] == a['id'])['parent_id'] is None
 
 
@@ -159,8 +160,8 @@ def test_chapter_excel_roundtrip_preserves_structure_checks_and_files(client):
                    checks=[{'name': '停车检查', 'safety': True}], files=[{'name': '报告', 'scope': 'vehicle', 'code': 'A.1'}])
     data = client.get(f'/api/templates/{tid}/export.xlsx').content
     wb = load_workbook(BytesIO(data))
-    assert '章节内容' in wb.sheetnames
-    assert all(cell.data_type != 'f' for row in wb['章节内容'] for cell in row)
+    assert '事项内容' in wb.sheetnames
+    assert all(cell.data_type != 'f' for row in wb['事项内容'] for cell in row)
     preview = checked(client.post('/api/templates/import?preview=1', files={'file': ('章节.xlsx', data)}))
     assert preview['creates'] == 3 and not preview['errors']
     imported = checked(client.post('/api/templates/import?preview=0', files={'file': ('章节.xlsx', data)}))['rows']
@@ -289,3 +290,113 @@ def test_excel_vehicle_and_lifecycle_imports_apply_copied_vehicle_document_rules
     assert len(snapshot['vehicles']) == 2 and len(snapshot['documents']) == 2
     assert {row['vehicle_id'] for row in snapshot['documents']} == {row['id'] for row in snapshot['vehicles']}
     assert len({row['rule_key'] for row in snapshot['documents']}) == 1
+
+
+def test_any_item_can_contain_children_and_documents_bind_to_nearest_execution_item(client):
+    tid = template(client, '自由拆分事项')['id']
+    root = add(client, tid, 'work', '系统部署', stage='部署', files=[{'name': '部署方案'}])
+    step = add(client, tid, 'step', '单车调试', parent_id=root['id'], checks=[{'name': '急停有效'}])
+    document = add(client, tid, 'document', '参数资料', parent_id=step['id'],
+                   files=[{'name': '每车参数包', 'scope': 'vehicle'}])
+    item = add(client, tid, 'item', '调试线缆', parent_id=document['id'], files=[{'name': '线缆说明'}])
+    child_work = add(client, tid, 'work', '线缆检查', parent_id=item['id'], files=[{'name': '线缆报告'}])
+    add(client, tid, 'document', '检查记录', parent_id=child_work['id'])
+    add(client, tid, 'document', '整体报告', parent_id=root['id'])
+    vehicle_work = add(client, tid, 'work', '逐车点检', per_vehicle=True)
+    add(client, tid, 'document', '点检资料', parent_id=vehicle_work['id'])
+    rows = tree(client, tid)
+    assert [row['number'] for row in rows] == [
+        '1', '1.1', '1.1.1', '1.1.1.1', '1.1.1.1.1', '1.1.1.1.1.1', '1.2', '2', '2.1']
+    project = checked(client.post('/api/projects', json={'name': '拆分执行', 'template_id': tid, 'vehicle_count': 2}), 201)
+    snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+    work_ids = {row['name']: row['id'] for row in snapshot['work']}
+    step_ids = {row['name']: row['id'] for row in snapshot['steps']}
+    assert set(work_ids) == {'系统部署', '线缆检查'} and set(step_ids) == {'单车调试', '逐车点检'}
+    assert snapshot['items'][0]['name'] == '调试线缆'
+    docs = snapshot['documents']
+    assert len(docs) == 8
+    for doc in docs:
+        if doc['name'] in {'部署方案', '整体报告'}:
+            assert doc['work_id'] == work_ids['系统部署'] and doc['step_id'] is None
+        elif doc['name'] in {'线缆报告', '检查记录'}:
+            assert doc['work_id'] == work_ids['线缆检查'] and doc['step_id'] is None
+        elif doc['name'] == '点检资料':
+            assert doc['step_id'] == step_ids['逐车点检'] and doc['work_id'] is None
+        else:
+            assert doc['step_id'] == step_ids['单车调试'] and doc['work_id'] is None
+    assert len([doc for doc in docs if doc['vehicle_id']]) == 2
+
+
+def test_non_group_subtree_copy_excel_and_delete_restore_preserve_relationships(client):
+    tid = template(client, '任意事项树')['id']
+    root = add(client, tid, 'work', '部署调度系统', note='整体部署')
+    step = add(client, tid, 'step', '车辆联调', parent_id=root['id'], checks=[{'name': '联调通过'}])
+    document = add(client, tid, 'document', '调试资料', parent_id=step['id'], files=[{'name': '日志'}])
+    item = add(client, tid, 'item', '备用模块', parent_id=document['id'], quantity=2.5)
+    copied = checked(client.post(f'/api/templates/{tid}/copy'))
+    data = client.get(f'/api/templates/{tid}/export.xlsx').content
+    imported = checked(client.post('/api/templates/import?preview=0', files={'file': ('事项.xlsx', data)}))
+    original_rows = tree(client, tid)
+    for duplicate in (copied, imported):
+        assert [row['number'] for row in duplicate['rows']] == ['1', '1.1', '1.1.1', '1.1.1.1']
+        assert [row['kind'] for row in duplicate['rows']] == ['work', 'step', 'document', 'item']
+        for index, row in enumerate(duplicate['rows']):
+            assert row['id'] != original_rows[index]['id']
+            assert row['parent_id'] == (duplicate['rows'][index - 1]['id'] if index else None)
+        assert duplicate['rows'][-1]['quantity'] == 2.5
+    checked(client.delete(f'/api/templates/{tid}/rows/{root["id"]}'))
+    assert tree(client, tid) == []
+    assert client.post(f'/api/templates/{tid}/rows/{document["id"]}/restore').status_code == 409
+    checked(client.post(f'/api/templates/{tid}/rows/{root["id"]}/restore'))
+    assert [row['id'] for row in tree(client, tid)] == [root['id'], step['id'], document['id'], item['id']]
+
+
+def test_optional_parent_excludes_all_descendants_even_when_child_is_selected(client):
+    tid = template(client)['id']
+    root = add(client, tid, 'work', '可选系统部署', optional=True, files=[{'name': '总说明'}])
+    step = add(client, tid, 'step', '车辆联调', parent_id=root['id'], files=[{'name': '联调报告'}])
+    child = add(client, tid, 'work', '可选附加检查', parent_id=step['id'], optional=True)
+    add(client, tid, 'document', '附加检查报告', parent_id=child['id'])
+    add(client, tid, 'item', '现场常备工具', parent_id=step['id'])
+    add(client, tid, 'work', '独立必做事项')
+    for selected, expected_work, expected_steps, expected_docs, expected_items in [
+        (None, 3, 1, 3, 1), ([], 1, 0, 0, 0), ([child['id']], 1, 0, 0, 0),
+        ([root['id']], 2, 1, 2, 1), ([root['id'], child['id']], 3, 1, 3, 1),
+    ]:
+        values = {'name': '可选子树', 'template_id': tid}
+        if selected is not None:
+            values['optional_row_ids'] = selected
+        project = checked(client.post('/api/projects', json=values), 201)
+        snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+        assert [len(snapshot[kind]) for kind in ('work', 'steps', 'documents', 'items')] == [
+            expected_work, expected_steps, expected_docs, expected_items]
+
+
+def test_legacy_chapter_excel_sheet_and_labels_remain_importable(client):
+    data = workbook_bytes([('章节内容', TREE_COLUMNS, [
+        {'number': '1', 'kind': '章节', 'name': '原分组'},
+        {'number': '1.1', 'parent_number': '1', 'kind': '工作', 'name': '原工作'},
+    ])])
+    imported = checked(client.post('/api/templates/import?preview=0', files={'file': ('旧模板.xlsx', data)}))
+    assert [row['kind'] for row in imported['rows']] == ['chapter', 'work']
+    assert imported['rows'][1]['parent_id'] == imported['rows'][0]['id']
+    exported = load_workbook(BytesIO(client.get(f'/api/templates/{imported["id"]}/export.xlsx').content))
+    assert exported.sheetnames[0] == '事项内容'
+    assert exported['事项内容'].cell(2, 3).value == '分组'
+
+
+def test_mixed_item_tree_rejects_cycles_missing_parents_and_excessive_depth_atomically(client):
+    tid = template(client)['id']
+    root = add(client, tid, 'work', '最外层事项')
+    tail = root
+    for depth in range(8):
+        tail = add(client, tid, ['step', 'document', 'item', 'work'][depth % 4], f'子事项{depth + 1}', parent_id=tail['id'])
+    before = tree(client, tid)
+    assert len(before) == 9
+    assert update(client, tid, root, parent_id=tail['id']).status_code == 422
+    assert client.post(f'/api/templates/{tid}/rows', json={
+        'kind': 'work', 'name': '过深不保存', 'parent_id': tail['id']}).status_code == 422
+    assert update(client, tid, tail, parent_id='missing-parent').status_code == 422
+    foreign = add(client, template(client)['id'], 'item', '另一个模板的物品')
+    assert update(client, tid, tail, parent_id=foreign['id']).status_code == 422
+    assert [row['id'] for row in tree(client, tid)] == [row['id'] for row in before]

@@ -1,4 +1,4 @@
-"""模板章节树、统一事项校验及独立项目副本。"""
+"""模板事项树、统一事项校验及独立项目副本。"""
 from collections import defaultdict
 from copy import deepcopy
 from uuid import uuid4
@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from app.models import TemplateRow, WorkItem, ProjectStep, Document, Item, Vehicle
 from app.records import serialize
 
-ROW_KINDS = {'chapter': '章节', 'work': '工作', 'document': '资料', 'step': '车辆环节', 'item': '物品'}
+ROW_KINDS = {'chapter': '分组', 'work': '工作', 'document': '资料', 'step': '车辆环节', 'item': '物品'}
 NESTED_FIELDS = {'checks', 'files'}
 
 
@@ -54,7 +54,7 @@ def validate_shape(values):
     if values.get('checks') and kind not in {'work', 'step'}:
         raise HTTPException(422, '只有工作和车辆环节可以设置检查点')
     if kind == 'chapter' and (values.get('files') or values.get('optional')):
-        raise HTTPException(422, '请在章节内的事项上设置关联资料或可选项')
+        raise HTTPException(422, '请在分组内的工作、资料或物品事项上设置关联资料或可选项')
 
 
 def active_rows(db, template_id):
@@ -75,14 +75,14 @@ def validate_tree(rows):
         parent_id, seen, depth = row.get('parent_id'), {row['id']}, 0
         while parent_id:
             parent = by_id.get(parent_id)
-            if parent is None or parent['kind'] != 'chapter':
-                raise HTTPException(422, '所属章节不存在、已删除或不属于此模板')
+            if parent is None:
+                raise HTTPException(422, '上级事项不存在、已删除或不属于此模板')
             if parent_id in seen:
-                raise HTTPException(422, '章节不能移入自身或子章节')
+                raise HTTPException(422, '事项不能移入自身或子事项')
             seen.add(parent_id)
             depth += 1
             if depth > 8:
-                raise HTTPException(422, '章节最多支持 8 层嵌套')
+                raise HTTPException(422, '事项最多支持 8 层嵌套')
             parent_id = parent.get('parent_id')
 
 
@@ -112,8 +112,7 @@ def numbered_rows(rows):
             number = f'{prefix}.{index}' if prefix else str(index)
             stage = row.stage or inherited_stage
             result.append((row, number, ' / '.join(ancestors)[:500], stage))
-            if row.kind == 'chapter':
-                visit(row.id, number, (*ancestors, f'{number} {row.name}'), stage)
+            visit(row.id, number, (*ancestors, f'{number} {row.name}'), stage)
 
     visit(None)
     return result
@@ -179,22 +178,29 @@ def compile_template(db, template_id, project, user, optional_row_ids=None):
     vehicles = db.query(Vehicle).filter_by(project_id=project.id, deleted_at=None).order_by(
         Vehicle.sort_order, Vehicle.created_at, Vehicle.id).all()
     document_order, vehicle_rules = 0, []
+    omitted, execution_scopes = set(), {}
     for position, (source, number, chapter, stage) in enumerate(numbered_rows(rows)):
-        if source.kind == 'chapter' or (source.optional and source.id not in selected):
+        # A deselected parent excludes its whole subtree, including required children.
+        if source.parent_id in omitted or (source.optional and source.id not in selected):
+            omitted.add(source.id)
+            continue
+        work_id, step_id = execution_scopes.get(source.parent_id, (None, None))
+        if source.kind == 'chapter':
+            execution_scopes[source.id] = (work_id, step_id)
             continue
         common = {'id': str(uuid4()), 'project_id': project.id, 'created_by': user.id,
                   'name': source.name, 'number': number, 'chapter': chapter, 'sort_order': position}
-        work_id = step_id = None
         if source.kind == 'work' and not source.per_vehicle:
             work = WorkItem(**common, stage=stage or '准备工作', note=source.note, checks=deepcopy(source.checks))
             db.add(work)
-            work_id = work.id
+            work_id, step_id = work.id, None
         elif source.kind == 'step' or (source.kind == 'work' and source.per_vehicle):
             step = ProjectStep(**common, note=source.note, checks=deepcopy(source.checks))
             db.add(step)
-            step_id = step.id
+            work_id, step_id = None, step.id
         elif source.kind == 'item':
             db.add(Item(**common, note=source.note, spec=source.spec, quantity=source.quantity, unit=source.unit))
+        execution_scopes[source.id] = (work_id, step_id)
         db.flush()
         files = deepcopy(source.files or [])
         if source.kind == 'document' and not files:

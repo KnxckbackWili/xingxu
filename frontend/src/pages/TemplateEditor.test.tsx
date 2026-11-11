@@ -257,12 +257,12 @@ function mountEditor() {
     </MemoryRouter>,
   );
 }
-describe("统一章节模板", () => {
+describe("统一事项模板", () => {
   beforeEach(() => vi.mocked(api).mockResolvedValue({ template, rows }));
-  it("同一章节同时显示工作、车辆环节和资料，名称可直接编辑", async () => {
+  it("旧分组仍显示工作、车辆环节和资料，名称可直接编辑", async () => {
     mountEditor();
     const chapter = await screen.findByRole("region", {
-      name: "章节 1 实施准备",
+      name: "事项 1 实施准备",
     });
     expect(
       within(chapter).getByRole("article", { name: "1.1 工作 勘察现场" }),
@@ -274,12 +274,12 @@ describe("统一章节模板", () => {
       within(chapter).getByRole("article", { name: "1.3 资料 现场确认单" }),
     ).toBeInTheDocument();
     fireEvent.click(
-      within(chapter).getByRole("button", { name: "编辑章节 1 标题" }),
+      within(chapter).getByRole("button", { name: "编辑事项 1 名称" }),
     );
-    fireEvent.change(screen.getByRole("textbox", { name: "章节 1 标题" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事项 1 名称" }), {
       target: { value: "入场准备" },
     });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "章节 1 标题" }), {
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "事项 1 名称" }), {
       key: "Enter",
     });
     await waitFor(() =>
@@ -289,11 +289,11 @@ describe("统一章节模板", () => {
       ),
     );
   });
-  it("在章节内添加车辆环节，保持所属章节并使用每车工作标记", async () => {
+  it("在旧分组内添加车辆环节，保留上级和每车工作标记", async () => {
     const user = userEvent.setup();
     mountEditor();
     await user.click(
-      await screen.findByRole("button", { name: "在实施准备中添加" }),
+      await screen.findByRole("button", { name: "给实施准备添加子事项" }),
     );
     await user.click(await screen.findByText("加车辆环节"));
     await user.type(
@@ -315,7 +315,7 @@ describe("统一章节模板", () => {
       ),
     );
   });
-  it("同级上移不会丢失其他章节或事项", async () => {
+  it("同级上移不会丢失其他事项", async () => {
     const user = userEvent.setup();
     mountEditor();
     await user.click(
@@ -355,7 +355,7 @@ describe("统一章节模板", () => {
       }),
     );
   });
-  it("删除有内容章节时说明级联影响，确认后才发出删除", async () => {
+  it("删除有子事项的分组时说明级联影响，确认后才发出删除", async () => {
     const user = userEvent.setup();
     mountEditor();
     await user.click(
@@ -363,7 +363,218 @@ describe("统一章节模板", () => {
     );
     await user.click(await screen.findByText("删除"));
     expect(
-      await screen.findByText(/本章内的 3 个子章节和事项也会一起删除/),
+      await screen.findByText(/下面的 3 个子事项也会一起删除/),
+    ).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "取 消" }),
+    );
+  });
+});
+
+const mixedRows = [
+  {
+    ...rows[1],
+    id: "parent-work",
+    name: "部署系统",
+    parent_id: null,
+    number: "1",
+    sort_order: 0,
+  },
+  {
+    ...rows[2],
+    id: "child-step",
+    name: "单车验证",
+    parent_id: "parent-work",
+    number: "1.1",
+    sort_order: 0,
+  },
+  {
+    ...rows[3],
+    id: "child-doc",
+    name: "验证资料",
+    parent_id: "child-step",
+    number: "1.1.1",
+    sort_order: 0,
+  },
+  {
+    id: "child-item",
+    kind: "item",
+    name: "验证工具",
+    parent_id: "child-doc",
+    number: "1.1.1.1",
+    sort_order: 0,
+    quantity: 1,
+    unit: "套",
+  },
+  {
+    id: "other-item",
+    kind: "item",
+    name: "备用物品",
+    parent_id: null,
+    number: "2",
+    sort_order: 1,
+  },
+];
+describe("任何事项都能继续拆分", () => {
+  beforeEach(() =>
+    vi.mocked(api).mockResolvedValue({ template, rows: mixedRows }),
+  );
+  it("无需章节即可显示工作、车辆环节、资料、物品的多级树，并折叠整棵子树", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    expect(
+      await screen.findByRole("article", { name: "1 工作 部署系统" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "1.1 车辆环节 单车验证" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "1.1.1 资料 验证资料" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "1.1.1.1 物品 验证工具" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "收起子事项 部署系统" }),
+    );
+    expect(
+      screen.queryByRole("article", { name: "1.1.1.1 物品 验证工具" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "2 物品 备用物品" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "展开子事项 部署系统" }),
+    );
+    expect(
+      screen.getByRole("article", { name: "1.1.1.1 物品 验证工具" }),
+    ).toBeInTheDocument();
+  });
+  it.each(mixedRows.slice(0, 4))("$name 可以直接添加子事项", async (parent) => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(
+      await screen.findByRole("button", { name: `给${parent.name}添加子事项` }),
+    );
+    await user.click(await screen.findByText("加工作"));
+    await user.type(
+      screen.getByRole("textbox", { name: "新增名称" }),
+      "复核要求",
+    );
+    await user.click(
+      within(screen.getByRole("dialog", { name: "新增子事项" })).getByRole(
+        "button",
+        { name: "添 加" },
+      ),
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/templates/template-1/rows",
+        expect.objectContaining({
+          kind: "work",
+          parent_id: parent.id,
+          name: "复核要求",
+        }),
+      ),
+    );
+  });
+  it("新增顶层事项默认是工作，无须先创建分组", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(await screen.findByRole("button", { name: /新增事项/ }));
+    await user.type(
+      screen.getByRole("textbox", { name: "新增名称" }),
+      "现场复核",
+    );
+    await user.click(
+      within(screen.getByRole("dialog", { name: "新增事项" })).getByRole(
+        "button",
+        { name: "添 加" },
+      ),
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/templates/template-1/rows",
+        expect.objectContaining({
+          kind: "work",
+          parent_id: null,
+          name: "现场复核",
+        }),
+      ),
+    );
+  });
+  it("上级事项可选择物品，不能选择自身或任何后代", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(
+      await screen.findByRole("button", { name: "编辑部署系统详情" }),
+    );
+    await user.click(screen.getByRole("button", { name: "编辑上级事项" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("combobox", {
+        name: "上级事项",
+      }),
+    );
+    const dropdown = await waitFor(() => {
+      const element = document.querySelector(".ant-select-dropdown");
+      expect(element).not.toBeNull();
+      return element as HTMLElement;
+    });
+    expect(dropdown).not.toHaveTextContent("部署系统");
+    expect(dropdown).not.toHaveTextContent("单车验证");
+    expect(dropdown).not.toHaveTextContent("验证资料");
+    expect(dropdown).not.toHaveTextContent("验证工具");
+    await user.click(within(dropdown).getByText("2 备用物品"));
+    await user.tab();
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        "/templates/template-1/rows/parent-work",
+        { parent_id: { from: null, to: "other-item" } },
+      ),
+    );
+  });
+  it("提升一级以原上级的上级作为新父项", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(
+      await screen.findByRole("button", { name: "验证资料操作" }),
+    );
+    await user.click(await screen.findByText("提升一级"));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        "/templates/template-1/rows/child-doc",
+        { parent_id: { from: "child-step", to: "parent-work" } },
+      ),
+    );
+  });
+  it("搜索深层子事项时仍能看到完整上级路径", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.type(
+      await screen.findByRole("textbox", { name: "查找模板内容" }),
+      "验证工具",
+    );
+    for (const name of [
+      "1 工作 部署系统",
+      "1.1 车辆环节 单车验证",
+      "1.1.1 资料 验证资料",
+      "1.1.1.1 物品 验证工具",
+    ])
+      expect(screen.getByRole("article", { name })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: "2 物品 备用物品" }),
+    ).not.toBeInTheDocument();
+  });
+  it("删除普通工作父项同样告知所有后代的影响", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(
+      await screen.findByRole("button", { name: "部署系统操作" }),
+    );
+    await user.click(await screen.findByText("删除"));
+    expect(
+      await screen.findByText(/下面的 3 个子事项也会一起删除/),
     ).toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
     await user.click(

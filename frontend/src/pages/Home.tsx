@@ -42,7 +42,19 @@ export function ProjectCreate({
     [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
   const selectedTemplate = Form.useWatch("template_id", form);
-  const optionalRows: Row[] = (templates.find(t => t.id === selectedTemplate)?.rows || []).filter((r: Row) => r.optional);
+  const selectedOptionalIds: string[] = Form.useWatch("optional_row_ids", form) || [];
+  const templateRows: Row[] = templates.find(t => t.id === selectedTemplate)?.rows || [];
+  const optionalRows = templateRows.filter(r => r.optional);
+  const ancestorsSelected = (row: Row, selected: Set<string>) => {
+    const seen = new Set<string>();
+    let parent = templateRows.find(r => r.id === row.parent_id);
+    while (parent && !seen.has(parent.id)) {
+      if (parent.optional && !selected.has(parent.id)) return false;
+      seen.add(parent.id);
+      parent = templateRows.find(r => r.id === parent?.parent_id);
+    }
+    return true;
+  };
   return (
     <>
       <Button
@@ -105,13 +117,15 @@ export function ProjectCreate({
           <Form.Item name="template_id" label="项目模板">
             <Select
               allowClear
-              placeholder="选择模板，按章节带入工作、车辆环节与资料"
+              placeholder="选择模板，带入事项、子事项和关联资料"
               options={templates.map((t) => ({ label: t.name, value: t.id }))}
               onChange={(tid) => form.setFieldValue("optional_row_ids", tid ? (templates.find(t => t.id === tid)?.rows || []).filter((r: Row) => r.optional).map((r: Row) => r.id) : undefined)}
             />
           </Form.Item>
-          {optionalRows.length > 0 && <Form.Item name="optional_row_ids" label="本项目需要的可选事项">
-            <Checkbox.Group className="template-option-list" options={optionalRows.map(r => ({ value: r.id, label: `${r.number || ''} ${r.name}` }))} />
+          {optionalRows.length > 0 && <Form.Item name="optional_row_ids" label="本项目需要的可选事项"
+            extra="未选择上级事项时，其下所有子事项也不会带入项目。"
+            getValueFromEvent={(ids: string[]) => ids.filter(id => ancestorsSelected(templateRows.find(r => r.id === id)!, new Set(ids)))}>
+            <Checkbox.Group className="template-option-list" options={optionalRows.map(r => ({ value: r.id, label: `${r.number || ''} ${r.name}`, disabled: !ancestorsSelected(r, new Set(selectedOptionalIds)) }))} />
           </Form.Item>}
           <Form.Item name="vehicle_count" label="车辆台数">
             <InputNumber min={0} max={500} style={{ width: "100%" }} />

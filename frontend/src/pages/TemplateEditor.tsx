@@ -74,7 +74,7 @@ type TemplateRow = Row & {
   sort_order?: number;
 };
 const KIND_LABELS: Record<string, string> = {
-  chapter: "章节",
+  chapter: "分组",
   work: "工作",
   document: "资料",
   step: "车辆环节",
@@ -488,7 +488,6 @@ export function TemplateEditor() {
   const template = data.template || data;
   const rows = (data.rows || []) as TemplateRow[];
   const selected = rows.find((row) => row.id === selectedId);
-  const chapters = rows.filter((row) => row.kind === "chapter");
   const term = keyword.trim().toLowerCase();
   const matches = (row: TemplateRow) =>
     !term ||
@@ -506,10 +505,9 @@ export function TemplateEditor() {
     );
   const shown = (row: TemplateRow): boolean =>
     matches(row) ||
-    (row.kind === "chapter" &&
-      descendantIds(rows, row.id).some((child) =>
-        matches(rows.find((r) => r.id === child)!),
-      ));
+    descendantIds(rows, row.id).some((child) =>
+      matches(rows.find((r) => r.id === child)!),
+    );
   const select = (next?: string) => {
     if (next === selectedId) return;
     const change = () => {
@@ -547,7 +545,6 @@ export function TemplateEditor() {
         kind: adding.kind === "step" ? "work" : adding.kind,
         name: adding.name.trim(),
         parent_id: adding.parent,
-        ...(adding.kind === "chapter" ? { stage: "实施工作" } : {}),
         ...(adding.kind === "step" ? { per_vehicle: true } : {}),
         ...(adding.kind === "item" ? { quantity: 1, unit: "件" } : {}),
       });
@@ -586,9 +583,9 @@ export function TemplateEditor() {
   const deleteRow = (row: TemplateRow) => {
     const descendants = descendantIds(rows, row.id);
     Modal.confirm({
-      title: `删除${row.kind === "chapter" ? "章节" : "事项"}「${row.name}」？`,
+      title: `删除事项「${row.name}」？`,
       content: descendants.length
-        ? `本章内的 ${descendants.length} 个子章节和事项也会一起删除。已创建的项目不受影响。`
+        ? `下面的 ${descendants.length} 个子事项也会一起删除。已创建的项目不受影响。`
         : "已创建的项目不受影响。删除后可以撤销。",
       okText: "删除",
       cancelText: "取消",
@@ -629,7 +626,7 @@ export function TemplateEditor() {
     items: ["work", "step", "document", "item", "chapter"].map((kind) => ({
       key: kind,
       icon: KIND_ICONS[kind],
-      label: kind === "chapter" ? "加子章节" : `加${KIND_LABELS[kind]}`,
+      label: `加${KIND_LABELS[kind]}`,
     })),
     onClick: ({ key }: { key: string }) => beginAdd(key, parent),
   });
@@ -654,6 +651,12 @@ export function TemplateEditor() {
               icon: <ArrowDownOutlined />,
               disabled: index === siblings.length - 1 || moving,
             },
+            {
+              key: "outdent",
+              label: "提升一级",
+              icon: <ArrowLeftOutlined />,
+              disabled: !row.parent_id || moving,
+            },
             { type: "divider" },
             {
               key: "delete",
@@ -667,6 +670,17 @@ export function TemplateEditor() {
             if (key === "up") void move(row, -1);
             if (key === "down") void move(row, 1);
             if (key === "delete") deleteRow(row);
+            if (key === "outdent") {
+              const parent = rows.find(
+                (candidate) => candidate.id === row.parent_id,
+              );
+              void save(
+                row,
+                "parent_id",
+                row.parent_id,
+                parent?.parent_id || null,
+              ).catch((e) => message.error(e.message));
+            }
           },
         }}
       >
@@ -686,21 +700,26 @@ export function TemplateEditor() {
   ): React.ReactNode =>
     childrenOf(rows, parent).map((row, index) => {
       if (!ancestorMatches && !shown(row)) return null;
-      const number = row.number || `${prefix}${index + 1}`,
-        kind = rowKind(row),
-        closed = collapsed.has(row.id) && !term;
-      if (row.kind === "chapter")
-        return (
-          <section
-            className={`template-chapter ${depth ? "is-nested" : ""}`}
-            key={row.id}
-            aria-label={`章节 ${number} ${row.name}`}
+      const number = row.number || `${prefix}${index + 1}`;
+      const kind = rowKind(row);
+      const children = childrenOf(rows, row.id);
+      const closed = collapsed.has(row.id) && !term;
+      return (
+        <section
+          className="template-node"
+          key={row.id}
+          data-deep={depth >= 2}
+          aria-label={`事项 ${number} ${row.name}`}
+        >
+          <article
+            className={`template-tree-row ${selectedId === row.id ? "is-selected" : ""}`}
+            aria-label={`${number} ${KIND_LABELS[kind]} ${row.name}`}
           >
-            <header className="template-chapter-head">
+            {children.length > 0 ? (
               <button
                 type="button"
                 className="template-collapse"
-                aria-label={`${closed ? "展开" : "收起"}章节 ${row.name}`}
+                aria-label={`${closed ? "展开" : "收起"}子事项 ${row.name}`}
                 aria-expanded={!closed}
                 onClick={() =>
                   setCollapsed((old) => {
@@ -712,96 +731,76 @@ export function TemplateEditor() {
               >
                 {closed ? <RightOutlined /> : <DownOutlined />}
               </button>
-              <span className="template-number">{number}、</span>
-              <div className="template-row-name">
-                <EditableCell
-                  label={`章节 ${number} 标题`}
-                  value={row.name}
-                  onSave={(from, to) => save(row, "name", from, to)}
-                />
+            ) : (
+              <span className="template-leaf-spacer" aria-hidden />
+            )}
+            <div className="template-row-content">
+              <div className="template-row-identity">
+                <span className="template-number">{number}</span>
+                <span className={`template-kind is-${kind}`}>
+                  {KIND_ICONS[kind]}
+                  <span>{KIND_LABELS[kind]}</span>
+                </span>
+                {children.length > 0 && (
+                  <span className="template-child-count">
+                    {children.length} 个子事项
+                  </span>
+                )}
               </div>
-              <span className="template-chapter-stage">
-                {inheritedStage(rows, row)}
-              </span>
+              <EditableCell
+                label={`事项 ${number} 名称`}
+                value={row.name}
+                onSave={(from, to) => save(row, "name", from, to)}
+              />
+              <div className="template-row-summary">
+                {row.note && <span>{row.note}</span>}
+                {(row.checks?.length || 0) > 0 && (
+                  <span>{row.checks!.length} 条检查要点</span>
+                )}
+                {(row.files?.length || 0) > 0 && (
+                  <span>{row.files!.length} 份关联资料</span>
+                )}
+                {row.kind === "item" && (
+                  <span>
+                    {row.quantity ?? "待定"} {row.unit} {row.spec}
+                  </span>
+                )}
+                {row.optional && <Tag>可选</Tag>}
+              </div>
+            </div>
+            <div className="template-row-actions">
               <Dropdown trigger={["click"]} menu={addMenu(row.id)}>
                 <Button
                   type="text"
-                  className="template-add-to-chapter"
                   icon={<PlusOutlined />}
-                  aria-label={`在${row.name}中添加`}
+                  aria-label={`给${row.name}添加子事项`}
                 >
-                  添加
+                  子事项
                 </Button>
               </Dropdown>
+              <Button
+                type="text"
+                className="template-details-button"
+                aria-label={`编辑${row.name}详情`}
+                icon={<EditOutlined />}
+                onClick={() => select(row.id)}
+              >
+                详情
+              </Button>
               {actions(row)}
-            </header>
-            {!closed && (
-              <div className="template-chapter-body">
-                {childrenOf(rows, row.id).length ? (
-                  renderRows(
-                    row.id,
-                    `${number}.`,
-                    depth + 1,
-                    ancestorMatches || matches(row),
-                  )
-                ) : (
-                  <div className="template-chapter-empty">
-                    把工作、车辆环节、资料和物品安排到这一章。
-                    <Dropdown trigger={["click"]} menu={addMenu(row.id)}>
-                      <Button type="link" icon={<PlusOutlined />}>
-                        添加第一项
-                      </Button>
-                    </Dropdown>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        );
-      return (
-        <article
-          className={`template-tree-row ${selectedId === row.id ? "is-selected" : ""}`}
-          key={row.id}
-          aria-label={`${number} ${KIND_LABELS[kind]} ${row.name}`}
-        >
-          <span className="template-number">{number}</span>
-          <span className={`template-kind is-${kind}`}>
-            {KIND_ICONS[kind]}
-            <span>{KIND_LABELS[kind]}</span>
-          </span>
-          <div className="template-row-content">
-            <EditableCell
-              label={`事项 ${number} 名称`}
-              value={row.name}
-              onSave={(from, to) => save(row, "name", from, to)}
-            />
-            <div className="template-row-summary">
-              {row.note && <span>{row.note}</span>}
-              {(row.checks?.length || 0) > 0 && (
-                <span>{row.checks!.length} 条检查要点</span>
-              )}
-              {(row.files?.length || 0) > 0 && (
-                <span>{row.files!.length} 份关联资料</span>
-              )}
-              {row.kind === "item" && (
-                <span>
-                  {row.quantity ?? "待定"} {row.unit} {row.spec}
-                </span>
-              )}
-              {row.optional && <Tag>可选</Tag>}
             </div>
-          </div>
-          <Button
-            type="text"
-            className="template-details-button"
-            aria-label={`编辑${row.name}详情`}
-            icon={<EditOutlined />}
-            onClick={() => select(row.id)}
-          >
-            详情
-          </Button>
-          {actions(row)}
-        </article>
+          </article>
+          {!closed && children.length > 0 && (
+            <div className="template-node-children">
+              {renderRows(
+                row.id,
+                `${number}.`,
+                depth + 1,
+                ancestorMatches || matches(row),
+              )}
+            </div>
+          )}
+        </section>
       );
     });
   const excludedParents = selected
@@ -832,7 +831,7 @@ export function TemplateEditor() {
       <PageTitle
         eyebrow="模板编辑"
         title={template.name}
-        description="按章节安排工作、车辆环节和资料，检查要点与交付文件放在一起。"
+        description="每个事项都能继续拆分，工作、车辆环节和资料按实际关系放在一起。"
         actions={
           <div className="template-inline-actions">
             <Button
@@ -844,9 +843,9 @@ export function TemplateEditor() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => beginAdd("chapter")}
+              onClick={() => beginAdd("work")}
             >
-              新增章节
+              新增事项
             </Button>
           </div>
         }
@@ -880,17 +879,17 @@ export function TemplateEditor() {
             allowClear
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            placeholder="查找章节、事项、检查要点或资料"
+            placeholder="查找事项、检查要点或资料"
           />
           <span className="muted">
-            {chapters.length} 个章节 · {rows.length - chapters.length} 个事项
+            {rows.length} 个事项 · {childrenOf(rows, null).length} 个顶层事项
           </span>
           <Dropdown trigger={["click"]} menu={addMenu(null)}>
             <Button icon={<PlusOutlined />}>添加事项</Button>
           </Dropdown>
         </div>
         <p className="template-tree-hint">
-          章节和事项按顺序自动编号。点击名称直接修改，打开详情编辑要求；模板调整只影响以后创建的项目。
+          事项按层级自动编号。每一项都可添加子事项、移动到其他事项下或提升一级；资料和检查要点在详情中编辑。
         </p>
         {rows.length ? (
           <div className="template-tree">
@@ -904,14 +903,11 @@ export function TemplateEditor() {
           </div>
         ) : (
           <EmptyState
-            title="从第一章开始"
-            description="先添加章节，再把工作、车辆环节、资料和物品放进同一份清单。"
+            title="从第一件事开始"
+            description="先写下要做的事，需要时再继续拆分子事项。"
             action={
-              <Button
-                icon={<PlusOutlined />}
-                onClick={() => beginAdd("chapter")}
-              >
-                新增章节
+              <Button icon={<PlusOutlined />} onClick={() => beginAdd("work")}>
+                新增事项
               </Button>
             }
           />
@@ -935,24 +931,20 @@ export function TemplateEditor() {
               </Tag>
               <span className="muted">格子直接编辑，修改后自动保存</span>
             </div>
-            {field(
-              selected,
-              "name",
-              selected.kind === "chapter" ? "章节标题" : "事项名称",
-            )}
+            {field(selected, "name", "事项名称")}
             <div className="template-form-field">
-              <label>所属章节</label>
+              <label>上级事项</label>
               <EditableCell
                 value={selected.parent_id || "__root__"}
-                label="所属章节"
+                label="上级事项"
                 type="select"
                 options={[
-                  { value: "__root__", label: "顶层（不属于其他章节）" },
-                  ...chapters
-                    .filter((chapter) => !excludedParents.has(chapter.id))
-                    .map((chapter) => ({
-                      value: chapter.id,
-                      label: `${chapter.number || ""} ${chapter.name}`,
+                  { value: "__root__", label: "顶层（没有上级事项）" },
+                  ...rows
+                    .filter((parent) => !excludedParents.has(parent.id))
+                    .map((parent) => ({
+                      value: parent.id,
+                      label: `${parent.number || ""} ${parent.name}`,
                     })),
                 ]}
                 onSave={(from, to) =>
@@ -983,6 +975,11 @@ export function TemplateEditor() {
               </div>
             )}
             {field(selected, "note", "说明")}
+            {selected.kind === "chapter" && (
+              <p className="template-detail-note">
+                这个分组只用于整理内容，不会生成需要完成的工作；其他类型的事项也能添加子事项。
+              </p>
+            )}
             {selected.kind !== "chapter" && (
               <>
                 <div className="template-form-field">
@@ -1068,7 +1065,7 @@ export function TemplateEditor() {
                 icon={<DeleteOutlined />}
                 onClick={() => deleteRow(selected)}
               >
-                删除{selected.kind === "chapter" ? "章节" : "事项"}
+                删除事项
               </Button>
             </div>
           </div>
@@ -1080,7 +1077,7 @@ export function TemplateEditor() {
         )}
       </Drawer>
       <Modal
-        title={`新增${KIND_LABELS[adding?.kind || "work"]}`}
+        title={adding?.parent ? "新增子事项" : "新增事项"}
         open={Boolean(adding)}
         onCancel={() => !addingBusy && setAdding(undefined)}
         onOk={() => void add()}
@@ -1091,6 +1088,20 @@ export function TemplateEditor() {
       >
         {adding && (
           <div className="template-add-form">
+            <label className="template-form-field">
+              <span>事项类型</span>
+              <Select
+                aria-label="新增事项类型"
+                value={adding.kind}
+                options={["work", "step", "document", "item", "chapter"].map(
+                  (value) => ({
+                    value,
+                    label: KIND_LABELS[value],
+                  }),
+                )}
+                onChange={(kind) => setAdding({ ...adding, kind })}
+              />
+            </label>
             <label className="template-form-field">
               <span>名称</span>
               <Input
@@ -1108,15 +1119,15 @@ export function TemplateEditor() {
               />
             </label>
             <label className="template-form-field">
-              <span>所属章节</span>
+              <span>上级事项</span>
               <Select
-                aria-label="新增所属章节"
+                aria-label="新增上级事项"
                 value={adding.parent || "__root__"}
                 options={[
                   { value: "__root__", label: "顶层" },
-                  ...chapters.map((chapter) => ({
-                    value: chapter.id,
-                    label: `${chapter.number || ""} ${chapter.name}`,
+                  ...rows.map((parent) => ({
+                    value: parent.id,
+                    label: `${parent.number || ""} ${parent.name}`,
                   })),
                 ]}
                 onChange={(parent) =>
