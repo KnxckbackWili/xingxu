@@ -1,0 +1,408 @@
+"""Tests for v4's explicit gap rules, row writes and collaboration protocol."""
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import event
+
+from app.db import engine
+from app.models import Project, Vehicle, VehicleRecord, VehicleMark, WorkItem, ChangeLog
+from app.time_utils import utcnow
+
+
+def project(client, **extra):
+    response = client.post('/api/projects', json={'id': str(uuid4()), 'name': '苏州实施项目', **extra})
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+def create(client, pid, kind, **values):
+    response = client.post(f'/api/projects/{pid}/{kind}', json={'id': str(uuid4()), **values})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def snapshot(client, pid):
+    response = client.get(f'/api/projects/{pid}')
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def patch(client, pid, kind, rid, field, old, new):
+    return client.patch(f'/api/projects/{pid}/{kind}/{rid}', json={field: {'from': old, 'to': new}})
+
+
+@pytest.mark.parametrize('kind,fields,key', [
+    ('steps', {'name': '安装'}, 'name'),
+    ('vehicles', {'vehicle_no': 'V001'}, 'vehicle_no'),
+    ('work', {'name': '网络测试'}, 'name'),
+    ('issues', {'description': '无线断连'}, 'description'),
+    ('documents', {'name': '验收单'}, 'name'),
+    ('items', {'name': '路由器'}, 'name'),
+])
+def test_record_crud_restore_and_idempotency(client, kind, fields, key):
+    pid = project(client)
+    identifier = str(uuid4())
+    response = client.post(f'/api/projects/{pid}/{kind}', json={'id': identifier, **fields})
+    assert response.status_code == 201
+    rev = snapshot(client, pid)['rev']
+    assert client.post(f'/api/projects/{pid}/{kind}', json={'id': identifier, **fields}).status_code == 201
+    assert snapshot(client, pid)['rev'] == rev
+    assert patch(client, pid, kind, identifier, key, fields[key], '修改后').status_code == 200
+    assert client.delete(f'/api/projects/{pid}/{kind}/{identifier}').status_code == 200
+    assert snapshot(client, pid)[kind] == []
+    assert client.post(f'/api/projects/{pid}/{kind}/{identifier}/restore').status_code == 200
+    assert snapshot(client, pid)[kind][0][key] == '修改后'
+    logs = client.get('/api/history', params={'project_id': pid}).json()
+    assert {'create', 'update', 'delete', 'restore'} <= {log['action'] for log in logs}
+
+
+def test_vehicle_record_crud_and_parent_scope(client):
+    pid, other_pid = project(client), project(client)
+    vehicle = create(client, pid, 'vehicles', vehicle_no='AGV-1')
+    record = create(client, pid, 'vehicle-records', vehicle_id=vehicle['id'], content='更换轮胎', category='维修')
+    assert record['recorded_by_name'] and record['recorded_on']
+    assert len(snapshot(client, pid)['vehicle_records']) == 1
+    response = client.post(f'/api/projects/{other_pid}/vehicle-records', json={'vehicle_id': vehicle['id'], 'content': '跨项目'})
+    assert response.status_code == 422
+    assert patch(client, pid, 'vehicle-records', record['id'], 'content', '更换轮胎', '轮胎已更换').status_code == 200
+    assert client.delete(f"/api/projects/{pid}/vehicle-records/{record['id']}").status_code == 200
+    assert client.post(f"/api/projects/{pid}/vehicle-records/{record['id']}/restore").status_code == 200
+    client.delete(f"/api/projects/{pid}/vehicles/{vehicle['id']}")
+    assert snapshot(client, pid)['vehicle_records'] == []
+    assert patch(client, pid, 'vehicle-records', record['id'], 'content', '轮胎已更换', '错误写入').status_code == 404
+
+
+def test_different_cells_merge_same_cell_conflicts(client, employee_client):
+    pid = project(client)
+    row = create(client, pid, 'items', name='传感器', quantity=2, note='')
+    assert patch(client, pid, 'items', row['id'], 'quantity', 2, 3).status_code == 200
+    assert patch(employee_client, pid, 'items', row['id'], 'note', '', '现场备用').status_code == 200
+    conflict = patch(employee_client, pid, 'items', row['id'], 'quantity', 2, 4)
+    assert conflict.status_code == 409
+    assert conflict.json()['detail']['current'] == 3
+    assert conflict.json()['detail']['changed_by']
+    assert patch(employee_client, pid, 'items', row['id'], 'quantity', 3, 4).status_code == 200
+    result = snapshot(client, pid)['items'][0]
+    assert result['quantity'] == 4 and result['note'] == '现场备用'
+
+
+def test_multicell_conflict_atomicity(client):
+    pid = project(client)
+    row = create(client, pid, 'items', name='电源', quantity=2, note='')
+    response = client.patch(f"/api/projects/{pid}/items/{row['id']}", json={
+        'note': {'from': '', 'to': '不得写入'}, 'quantity': {'from': 1, 'to': 3}})
+    assert response.status_code == 409
+    assert snapshot(client, pid)['items'][0]['note'] == ''
+
+
+def test_marks_column_idempotence_and_scope(client):
+    pid = project(client, vehicle_count=3)
+    step = create(client, pid, 'steps', name='安装')
+    path = f"/api/projects/{pid}/steps/{step['id']}/all"
+    first = client.put(path, json={'done': True})
+    assert first.status_code == 200 and first.json()['affected'] == 3
+    assert client.put(path, json={'done': True}).json()['affected'] == 0
+    snap = snapshot(client, pid)
+    assert len(snap['marks']) == 3
+    assert all(mark['done_by'] and mark['done_at'] for mark in snap['marks'])
+    vehicle = snap['vehicles'][0]
+    one = f"/api/projects/{pid}/vehicles/{vehicle['id']}/steps/{step['id']}"
+    assert client.put(one, json={'done': False}).status_code == 200
+    assert len(snapshot(client, pid)['marks']) == 2
+    assert client.put(one, json={'done': True}).status_code == 200
+    assert len(snapshot(client, pid)['marks']) == 3
+    other = project(client)
+    assert client.put(f"/api/projects/{other}/vehicles/{vehicle['id']}/steps/{step['id']}", json={'done': True}).status_code == 404
+
+
+def test_five_gap_rules(client):
+    pid = project(client, vehicle_count=2)
+    step = create(client, pid, 'steps', name='交付')
+    work = create(client, pid, 'work', name='培训')
+    issue = create(client, pid, 'issues', description='待定位')
+    document = create(client, pid, 'documents', name='验收单')
+    item = create(client, pid, 'items', name='工具箱')
+    summary = next(p for p in client.get('/api/overview').json()['projects'] if p['id'] == pid)
+    assert summary['gaps'] == {'vehicles': 2, 'work': 1, 'issues': 1, 'documents': 1, 'items': 1}
+    assert summary['details']['vehicles'][0]['missing'] == ['交付']
+    client.put(f"/api/projects/{pid}/steps/{step['id']}/all", json={'done': True})
+    assert patch(client, pid, 'work', work['id'], 'done', False, True).status_code == 200
+    assert patch(client, pid, 'issues', issue['id'], 'is_closed', False, True).status_code == 200
+    assert patch(client, pid, 'items', item['id'], 'arrived', False, True).status_code == 200
+    upload = client.post(f'/api/projects/{pid}/files', data={'owner_kind': 'document', 'owner_id': document['id']}, files={'file': ('验收.txt', b'accepted', 'text/plain')})
+    assert upload.status_code in (200, 201), upload.text
+    summary = next(p for p in client.get('/api/overview').json()['projects'] if p['id'] == pid)
+    assert all(value == 0 for value in summary['gaps'].values())
+
+
+def test_snapshot_304_does_not_query_business_tables(client):
+    pid = project(client, vehicle_count=20)
+    response = client.get(f'/api/projects/{pid}')
+    queries = []
+    def capture(conn, cursor, statement, *args):
+        queries.append(statement.lower())
+    event.listen(engine, 'before_cursor_execute', capture)
+    try:
+        result = client.get(f'/api/projects/{pid}', headers={'If-None-Match': response.headers['etag']})
+        assert result.status_code == 304 and not result.content
+    finally:
+        event.remove(engine, 'before_cursor_execute', capture)
+    assert not any('from vehicles' in query or 'from work_items' in query or 'from files' in query for query in queries)
+    assert client.get(f'/api/projects/{pid}', params={'rev': response.json()['rev']}).status_code == 304
+
+
+def test_overview_revision_tracks_delete_restore(client):
+    pid = project(client)
+    first = client.get('/api/overview')
+    assert client.get('/api/overview', headers={'If-None-Match': first.headers['etag']}).status_code == 304
+    assert client.delete(f'/api/projects/{pid}').status_code == 200
+    second = client.get('/api/overview', headers={'If-None-Match': first.headers['etag']})
+    assert second.status_code == 200 and second.json()['projects'] == []
+    assert client.post(f'/api/projects/{pid}/restore').status_code == 200
+    third = client.get('/api/overview', headers={'If-None-Match': second.headers['etag']})
+    assert third.status_code == 200 and len(third.json()['projects']) == 1
+
+
+def test_employee_can_edit_but_cannot_delete_project(client, employee_client):
+    pid = project(client)
+    create(employee_client, pid, 'work', name='员工可编辑')
+    assert employee_client.delete(f'/api/projects/{pid}').status_code == 403
+    assert employee_client.patch(f'/api/projects/{pid}', json={'is_closed': True}).status_code == 200
+    assert employee_client.post(f'/api/projects/{pid}/restore').status_code == 403
+
+
+def test_restore_expires_after_30_days(client, db):
+    pid = project(client)
+    row = create(client, pid, 'work', name='保留期')
+    client.delete(f"/api/projects/{pid}/work/{row['id']}")
+    obj = db.get(WorkItem, row['id'])
+    obj.deleted_at = utcnow() - timedelta(days=31)
+    db.commit()
+    assert client.post(f"/api/projects/{pid}/work/{row['id']}/restore").status_code == 410
+
+
+def test_duplicate_vehicle_number_and_validation(client):
+    pid = project(client)
+    create(client, pid, 'vehicles', vehicle_no='不重复')
+    assert client.post(f'/api/projects/{pid}/vehicles', json={'vehicle_no': '不重复'}).status_code == 409
+    assert client.post(f'/api/projects/{pid}/items', json={'name': 'x', 'quantity': -1}).status_code == 422
+    assert client.post(f'/api/projects/{pid}/work', json={'name': 'x', 'invented': 'no'}).status_code == 422
+
+
+def test_project_template_copy_is_independent(client):
+    template = client.get('/api/templates').json()[0]
+    pid = project(client, template_id=template['id'])
+    snap = snapshot(client, pid)
+    assert snap['steps'] and snap['work'] and snap['documents'] and snap['items']
+    work = snap['work'][0]
+    assert patch(client, pid, 'work', work['id'], 'name', work['name'], '仅项目修改').status_code == 200
+    template_after = client.get(f"/api/templates/{template['id']}").json()
+    assert '仅项目修改' not in str(template_after)
+
+
+def test_sorting_and_history_immutable(client):
+    pid = project(client)
+    first = create(client, pid, 'work', name='第一项')
+    second = create(client, pid, 'work', name='第二项')
+    assert client.put(f'/api/projects/{pid}/work/order', json={'ids': [second['id'], first['id']]}).status_code == 200
+    assert [r['name'] for r in snapshot(client, pid)['work']] == ['第二项', '第一项']
+    logs = client.get('/api/history', params={'project_id': pid}).json()
+    assert client.patch(f"/api/history/{logs[0]['seq']}", json={'new_value': 'x'}).status_code in (404, 405)
+    assert client.delete(f"/api/history/{logs[0]['seq']}").status_code in (404, 405)
+
+
+def test_vehicle_type_create_edit_disable_restore(employee_client):
+    response = employee_client.post('/api/vehicle-types', json={'name': '潜伏式 AGV'})
+    assert response.status_code == 201
+    row = response.json()
+    path = f"/api/vehicle-types/{row['id']}"
+    assert employee_client.patch(path, json={'is_enabled': False}).status_code == 200
+    assert employee_client.delete(path).status_code == 200
+    assert employee_client.post(path + '/restore').status_code == 200
+
+
+def test_actual_concurrent_same_cell_has_one_conflict(client, employee_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    pid = project(client)
+    row = create(client, pid, 'items', name='传感器', quantity=2)
+    barrier = Barrier(2)
+    def write(api, new):
+        barrier.wait()
+        return patch(api, pid, 'items', row['id'], 'quantity', 2, new)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda pair: write(*pair), [(client, 3), (employee_client, 4)]))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    assert snapshot(client, pid)['items'][0]['quantity'] in (3, 4)
+
+
+def test_actual_concurrent_different_cells_preserve_both_writes_and_revision(client, employee_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    pid = project(client)
+    row = create(client, pid, 'items', name='设备', quantity=1, note='')
+    rev = snapshot(client, pid)['rev']
+    barrier = Barrier(2)
+    def write(api, field, old, new):
+        barrier.wait()
+        return patch(api, pid, 'items', row['id'], field, old, new)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [(client, 'quantity', 1, 2), (employee_client, 'note', '', '现场备件')]
+        results = list(pool.map(lambda args: write(*args), requests))
+    assert all(result.status_code == 200 for result in results)
+    snap = snapshot(client, pid)
+    assert snap['rev'] == rev + 2
+    assert snap['items'][0]['quantity'] == 2 and snap['items'][0]['note'] == '现场备件'
+
+
+def test_overview_304_does_not_query_business_tables(client):
+    project(client, vehicle_count=20)
+    first = client.get('/api/overview')
+    queries = []
+    def capture(conn, cursor, statement, *args):
+        queries.append(statement.lower())
+    event.listen(engine, 'before_cursor_execute', capture)
+    try:
+        assert client.get('/api/overview', headers={'If-None-Match': first.headers['etag']}).status_code == 304
+    finally:
+        event.remove(engine, 'before_cursor_execute', capture)
+    assert not any('from vehicles' in query or 'from work_items' in query or 'from files' in query for query in queries)
+
+
+def test_snapshot_performance_at_expected_scale(client, db):
+    from time import perf_counter
+    from app.models import ProjectStep, Issue, Document, Item
+    pid = project(client, vehicle_count=20)
+    db.add(ProjectStep(project_id=pid, name='交付'))
+    for index in range(100):
+        db.add(WorkItem(project_id=pid, name=f'工作 {index}'))
+        db.add(Issue(project_id=pid, description=f'问题 {index}'))
+        db.add(Document(project_id=pid, name=f'资料 {index}'))
+        db.add(Item(project_id=pid, name=f'物品 {index}'))
+    db.commit()
+    start = perf_counter()
+    snap = snapshot(client, pid)
+    snapshot_ms = (perf_counter() - start) * 1000
+    start = perf_counter()
+    overview = client.get('/api/overview')
+    overview_ms = (perf_counter() - start) * 1000
+    assert overview.status_code == 200
+    assert len(snap['vehicles']) == 20 and len(snap['work']) == 100
+    assert snapshot_ms < 3000 and overview_ms < 3000
+    print(f'20 vehicles + 4 × 100 rows: snapshot={snapshot_ms:.1f}ms, overview={overview_ms:.1f}ms')
+
+
+@pytest.mark.parametrize('kind,field,value', [
+    ('items', 'quantity', True), ('items', 'quantity', '2'),
+    ('work', 'done', 'true'), ('vehicles', 'vehicle_no', ''),
+    ('vehicle-records', 'category', '不支持的分类'),
+])
+def test_validation_rejects_ambiguous_types(client, kind, field, value):
+    pid = project(client)
+    if kind == 'vehicle-records':
+        vehicle = create(client, pid, 'vehicles', vehicle_no='VALIDATE-1')
+        values = {'vehicle_id': vehicle['id'], 'content': '记录', field: value}
+    elif kind == 'vehicles':
+        values = {field: value}
+    else:
+        values = {'name': '数据', field: value}
+    assert client.post(f'/api/projects/{pid}/{kind}', json=values).status_code == 422
+
+
+def test_snapshot_includes_actor_names_for_every_visible_stamp(client):
+    pid = project(client)
+    work = create(client, pid, 'work', name='人名显示', done=True)
+    snap = snapshot(client, pid)
+    assert snap['work'][0]['created_by_name']
+    assert snap['work'][0]['done_by_name'] == snap['work'][0]['created_by_name']
+    assert snap['work'][0]['done_by_name'] != work['done_by']
+
+
+def test_history_restore_eligibility_respects_parent_and_current_state(client, employee_client):
+    pid = project(client)
+    vehicle = create(client, pid, 'vehicles', vehicle_no='恢复检查')
+    record = create(client, pid, 'vehicle-records', vehicle_id=vehicle['id'], content='记录')
+    client.delete(f"/api/projects/{pid}/vehicle-records/{record['id']}")
+    log = next(log for log in client.get('/api/history').json() if log['row_id'] == record['id'] and log['action'] == 'delete')
+    assert log['can_restore']
+    client.delete(f"/api/projects/{pid}/vehicles/{vehicle['id']}")
+    log = next(log for log in client.get('/api/history').json() if log['row_id'] == record['id'] and log['action'] == 'delete')
+    assert not log['can_restore']
+    client.post(f"/api/projects/{pid}/vehicles/{vehicle['id']}/restore")
+    client.post(f"/api/projects/{pid}/vehicle-records/{record['id']}/restore")
+    log = next(log for log in client.get('/api/history').json() if log['row_id'] == record['id'] and log['action'] == 'delete')
+    assert not log['can_restore']
+    client.delete(f'/api/projects/{pid}')
+    log = next(log for log in employee_client.get('/api/history').json() if log['row_id'] == pid and log['action'] == 'delete')
+    assert not log['can_restore'] and log['project_name'] == '苏州实施项目'
+
+
+def test_cleanup_cascades_vehicle_records_marks_and_keeps_audit(client, db):
+    from app.models import ProjectStep
+    from app.services.cleanup import cleanup
+    pid = project(client)
+    vehicle = create(client, pid, 'vehicles', vehicle_no='过期车辆')
+    step = create(client, pid, 'steps', name='交付')
+    record = create(client, pid, 'vehicle-records', vehicle_id=vehicle['id'], content='保养记录')
+    client.put(f"/api/projects/{pid}/vehicles/{vehicle['id']}/steps/{step['id']}", json={'done': True})
+    client.delete(f"/api/projects/{pid}/vehicles/{vehicle['id']}")
+    row = db.get(Vehicle, vehicle['id']); row.deleted_at = utcnow() - timedelta(days=31); db.commit()
+    cleanup(db)
+    db.expire_all()
+    assert db.get(Vehicle, vehicle['id']) is None
+    assert db.get(VehicleRecord, record['id']) is None
+    assert db.query(VehicleMark).filter_by(vehicle_id=vehicle['id']).count() == 0
+    assert db.get(ProjectStep, step['id']) is not None
+    assert db.query(ChangeLog).filter_by(row_id=vehicle['id'], action='delete').count() == 1
+
+
+def test_cleanup_cascades_expired_document_files(client, db):
+    from app import config
+    from app.models import Document, File
+    from app.services.cleanup import cleanup
+    pid = project(client)
+    document = create(client, pid, 'documents', name='旧资料')
+    response = client.post(f'/api/projects/{pid}/files', data={'owner_kind': 'document', 'owner_id': document['id']}, files={'file': ('附件.txt', b'evidence')})
+    assert response.status_code == 200
+    file = db.get(File, response.json()['id']); path = config.DATA_DIR / file.storage_path
+    assert path.exists()
+    client.delete(f"/api/projects/{pid}/documents/{document['id']}")
+    row = db.get(Document, document['id']); row.deleted_at = utcnow() - timedelta(days=31); db.commit()
+    cleanup(db)
+    db.expire_all()
+    assert db.get(Document, document['id']) is None
+    assert db.get(File, response.json()['id']) is None and not path.exists()
+
+
+def test_short_string_columns_validate_before_database_write(client):
+    pid = project(client)
+    response = client.post(f'/api/projects/{pid}/items', json={'name': '超长单位', 'unit': '字' * 51})
+    assert response.status_code == 422
+    vehicle = create(client, pid, 'vehicles', vehicle_no='VALIDATE-LENGTH')
+    response = client.post(f'/api/projects/{pid}/vehicle-records', json={'vehicle_id': vehicle['id'], 'content': '记录', 'recorded_by_name': '字' * 101})
+    assert response.status_code == 422
+
+
+def test_stage_rename_is_atomic_merges_groups_and_increments_once(client, db):
+    pid = project(client)
+    first = create(client, pid, 'work', name='安装一', stage='安装')
+    second = create(client, pid, 'work', name='安装二', stage='安装')
+    third = create(client, pid, 'work', name='已有调试', stage='调试')
+    deleted = create(client, pid, 'work', name='已删工作', stage='安装')
+    client.delete(f"/api/projects/{pid}/work/{deleted['id']}")
+    before = snapshot(client, pid)
+    path = f'/api/projects/{pid}/work-stages/rename'
+    assert client.post(path, json={'from': '安装', 'to': '   '}).status_code == 422
+    assert snapshot(client, pid)['rev'] == before['rev']
+    response = client.post(path, json={'from': '安装', 'to': '调试'})
+    assert response.status_code == 200, response.text
+    assert response.json() == {'affected': 2, 'merged': True, 'rev': before['rev'] + 1}
+    snap = snapshot(client, pid)
+    assert len(snap['work']) == 3 and {row['stage'] for row in snap['work']} == {'调试'}
+    assert db.get(WorkItem, deleted['id']).stage == '安装'
+    logs = [row for row in client.get('/api/history', params={'project_id': pid}).json() if row['field'] == 'stage']
+    assert len(logs) == 2 and {log['row_id'] for log in logs} == {first['id'], second['id']}
+    assert all(log['old_value'] == '安装' and log['new_value'] == '调试' for log in logs)
+    assert client.post(path, json={'from': '调试', 'to': '调试'}).json()['affected'] == 0
+    assert snapshot(client, pid)['rev'] == before['rev'] + 1

@@ -1,0 +1,390 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Input, Modal, Select, Tooltip } from "antd";
+import {
+  DeleteOutlined,
+  PlusOutlined,
+  CheckOutlined,
+  LoadingOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
+import { ApiError } from "../api/client";
+import type { Row } from "../api/types";
+export type Column = {
+  key: string;
+  title: string;
+  type?: "number" | "text" | "select";
+  options?: { label: string; value: string }[];
+  render?: (row: Row) => ReactNode;
+  wide?: boolean;
+  mobileCompact?: boolean;
+};
+export function EditableCell({
+  value,
+  onSave,
+  label,
+  type = "text",
+  options = [],
+}: {
+  value: any;
+  onSave: (from: any, to: any) => Promise<any>;
+  label: string;
+  type?: Column["type"];
+  options?: Column["options"];
+}) {
+  const [editing, setEditing] = useState(false),
+    [draft, setDraft] = useState(""),
+    [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">(
+      "idle",
+    ),
+    [error, setError] = useState("");
+  const [acceptedValue, setAcceptedValue] = useState<{ value: any }>();
+  const displayValue = acceptedValue ? acceptedValue.value : value;
+  useEffect(() => setAcceptedValue(undefined), [value]);
+  const original = useRef<any>();
+  const busy = useRef(false);
+  const canceled = useRef(false);
+  const conflictOpen = useRef(false);
+  const begin = () => {
+    original.current = displayValue;
+    setDraft(String(displayValue ?? ""));
+    setEditing(true);
+    setStatus("idle");
+    setError("");
+    canceled.current = false;
+  };
+  const save = async (forceFrom?: any) => {
+    if (busy.current || canceled.current || conflictOpen.current) return;
+    const to = type === "number" ? Number(draft) : draft;
+    const from = forceFrom === undefined ? original.current : forceFrom;
+    if (to === from || (to === "" && from == null)) {
+      setEditing(false);
+      return;
+    }
+    if (!navigator.onLine) {
+      setError("没有网络，内容已保留");
+      setStatus("error");
+      return;
+    }
+    busy.current = true;
+    setStatus("saving");
+    try {
+      await onSave(from, to);
+      setEditing(false);
+      setStatus("saved");
+      setError("");
+    } catch (e) {
+      setStatus("error");
+      if (e instanceof ApiError && e.status === 409) {
+        const detail = e.detail;
+        // Modal autofocus blurs the editor after this request settles.
+        // Keep autosave blocked until a person resolves the conflict.
+        conflictOpen.current = true;
+        Modal.confirm({
+          title: "这里有一条新修改",
+          content: (
+            <>
+              <p>
+                {(typeof detail.changed_by === "object"
+                  ? detail.changed_by?.display_name
+                  : detail.changed_by) || "另一位同事"}
+                刚把「{label}」改成了：
+              </p>
+              <strong>{String(detail.current ?? "空")}</strong>
+              <p>你填写的是：{draft}</p>
+            </>
+          ),
+          okText: "用我的",
+          cancelText: "用对方的",
+          onOk: () => {
+            conflictOpen.current = false;
+            busy.current = false;
+            return save(detail.current);
+          },
+          onCancel: () => {
+            canceled.current = true;
+            conflictOpen.current = false;
+            original.current = detail.current;
+            setAcceptedValue({ value: detail.current });
+            setError("");
+            setDraft(String(detail.current ?? ""));
+            setEditing(false);
+            setStatus("idle");
+          },
+        });
+      } else {
+        setError((e as Error).message);
+      }
+    } finally {
+      busy.current = false;
+    }
+  };
+  useEffect(() => {
+    if (status !== "saved") return;
+    const id = setTimeout(() => setStatus("idle"), 2000);
+    return () => clearTimeout(id);
+  }, [status]);
+  return (
+    <div className={`edit-cell ${editing ? "editing" : ""} ${status}`}>
+      {editing ? (
+        <div className="edit-input">
+          {type === "select" ? (
+            <Select
+              autoFocus
+              showSearch
+              value={draft || undefined}
+              options={options}
+              onChange={(v) => setDraft(v)}
+              onBlur={() => void save()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+                if (e.key === "Escape") {
+                  canceled.current = true;
+                  setEditing(false);
+                }
+              }}
+            />
+          ) : (
+            <Input
+              autoFocus
+              aria-label={label}
+              type={type === "number" ? "number" : "text"}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => void save()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+                if (e.key === "Escape") {
+                  canceled.current = true;
+                  setEditing(false);
+                  setStatus("idle");
+                }
+              }}
+            />
+          )}{" "}
+          {status === "error" && (
+            <Button
+              size="small"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void save()}
+            >
+              重试保存
+            </Button>
+          )}
+        </div>
+      ) : (
+        <button
+          className="cell-button"
+          onClick={begin}
+          aria-label={`编辑${label}`}
+        >
+          {displayValue !== "" && displayValue != null ? (
+            type === "select" ? (
+              options.find((o) => o.value === displayValue)?.label ||
+              String(displayValue)
+            ) : (
+              String(displayValue)
+            )
+          ) : (
+            <span className="placeholder">点击填写</span>
+          )}
+        </button>
+      )}
+      <span className="cell-status">
+        {status === "saving" ? (
+          <LoadingOutlined />
+        ) : status === "saved" ? (
+          <CheckOutlined />
+        ) : status === "error" ? (
+          <Tooltip title={error}>
+            <WarningOutlined />
+          </Tooltip>
+        ) : null}
+      </span>
+      {error && editing && <small className="cell-error">{error}</small>}
+    </div>
+  );
+}
+export function AddRow({
+  placeholder,
+  onAdd,
+}: {
+  placeholder: string;
+  onAdd: (name: string, id: string) => Promise<any>;
+}) {
+  const [value, setValue] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const pendingId = useRef<string>();
+  const add = async () => {
+    if (!value.trim() || busy) return;
+    setBusy(true);
+    try {
+      pendingId.current ||= crypto.randomUUID();
+      await onAdd(value.trim(), pendingId.current);
+      pendingId.current = undefined;
+      setValue("");
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="add-row">
+      <PlusOutlined />
+      <Input
+        variant="borderless"
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onPressEnter={() => void add()}
+      />
+      {value && (
+        <Button loading={busy} type="text" onClick={() => void add()}>
+          添加
+        </Button>
+      )}
+      {error && <span className="danger-text">{error}</span>}
+    </div>
+  );
+}
+export default function EditableGrid({
+  rows,
+  columns,
+  onSave,
+  onDelete,
+  onAdd,
+  addPlaceholder = "输入名称，按回车添加",
+  rowPrefix,
+  empty = "还没有记录",
+  onReorder,
+}: {
+  rows: Row[];
+  columns: Column[];
+  onSave: (row: Row, key: string, from: any, to: any) => Promise<any>;
+  onDelete?: (row: Row) => void;
+  onAdd?: (name: string, id: string) => Promise<any>;
+  addPlaceholder?: string;
+  rowPrefix?: (row: Row) => ReactNode;
+  empty?: string;
+  onReorder?: (from: string, to: string) => void;
+}) {
+  const dragging = useRef<string>("");
+  const render = (row: Row, col: Column) =>
+    col.render ? (
+      col.render(row)
+    ) : (
+      <EditableCell
+        value={row[col.key]}
+        label={col.title}
+        type={col.type}
+        options={col.options}
+        onSave={(from, to) => onSave(row, col.key, from, to)}
+      />
+    );
+  return (
+    <div className="grid-container">
+      <div className="desktop-grid">
+        <table>
+          <thead>
+            <tr>
+              {rowPrefix && <th className="check-column" />}
+              {columns.map((c) => (
+                <th key={c.key} className={c.wide ? "wide" : ""}>
+                  {c.title}
+                </th>
+              ))}
+              {onDelete && <th className="action-column" />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                draggable={Boolean(onReorder)}
+                onDragStart={() => {
+                  dragging.current = row.id;
+                }}
+                onDragOver={(e) => onReorder && e.preventDefault()}
+                onDrop={() => {
+                  if (dragging.current && dragging.current !== row.id)
+                    onReorder?.(dragging.current, row.id);
+                }}
+              >
+                {rowPrefix && <td>{rowPrefix(row)}</td>}
+                {columns.map((c) => (
+                  <td key={c.key}>{render(row, c)}</td>
+                ))}
+                {onDelete && (
+                  <td>
+                    <Button
+                      type="text"
+                      aria-label="删除此行"
+                      className="row-delete"
+                      icon={<DeleteOutlined />}
+                      onClick={() => onDelete(row)}
+                    />
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mobile-grid">
+        {rows.map((row, index) => (
+          <article className="mobile-record" key={row.id}>
+            <div className="mobile-record-head">
+              {onReorder && index > 0 && (
+                <Button
+                  type="text"
+                  aria-label="上移此行"
+                  onClick={() => onReorder(row.id, rows[index - 1].id)}
+                >
+                  ↑
+                </Button>
+              )}
+              {rowPrefix?.(row)}
+              <span>
+                {String(
+                  row.name || row.vehicle_no || row.description || "记录",
+                )}
+              </span>
+              {onDelete && (
+                <Button
+                  type="text"
+                  aria-label="删除此行"
+                  icon={<DeleteOutlined />}
+                  onClick={() => onDelete(row)}
+                />
+              )}
+            </div>
+            {columns.some((c) => c.mobileCompact) && (
+              <div className="mobile-checks">
+                {columns
+                  .filter((c) => c.mobileCompact)
+                  .map((c) => (
+                    <div key={c.key}>
+                      <label>{c.title}</label>
+                      {render(row, c)}
+                    </div>
+                  ))}
+              </div>
+            )}
+            {columns
+              .filter((c) => !c.mobileCompact)
+              .map((c) => (
+                <div className="mobile-field" key={c.key}>
+                  <label>{c.title}</label>
+                  {render(row, c)}
+                </div>
+              ))}
+          </article>
+        ))}
+      </div>
+      {rows.length === 0 && <div className="inline-empty">{empty}</div>}
+      {onAdd && <AddRow placeholder={addPlaceholder} onAdd={onAdd} />}
+    </div>
+  );
+}

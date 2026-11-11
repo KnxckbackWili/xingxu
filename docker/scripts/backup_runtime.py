@@ -368,7 +368,9 @@ def validate_sqlite_member(archive, directory=None):
             try:
                 if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                     raise BackupError("备份数据库完整性检查失败")
-                required = {"users": {"id", "username", "password_hash", "role", "is_active"}, "projects": {"id", "name"}, "tasks": {"id", "project_id", "name"}}
+                tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                task_table = 'work_items' if 'work_items' in tables else 'tasks'
+                required = {"users": {"id", "username", "password_hash", "role", "is_active"}, "projects": {"id", "name"}, task_table: {"id", "project_id", "name"}}
                 for table, columns in required.items():
                     actual = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
                     if not columns.issubset(actual):
@@ -456,6 +458,21 @@ def _storage_inventory(connection, *, postgres=False):
         if not selected:return []
         cursor.execute('SELECT '+','.join('"'+name+'"' for name in selected)+' FROM "'+table+'"')
         return [dict(zip(selected,row)) for row in cursor.fetchall()]
+    # V4 stores one immutable blob per UUID below uploads/<project>/<file>.
+    if postgres:
+        cursor.execute("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='files'")
+    else:
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'")
+    if cursor.fetchone():
+        expected={}
+        for row in rows('files',('storage_path','size','sha256')):
+            key=row['storage_path']
+            path=PurePosixPath(key)
+            if path.is_absolute() or len(path.parts)!=3 or path.parts[0]!='uploads' or '..' in path.parts or '\\' in key:
+                raise BackupError('数据库快照包含不安全的原件路径')
+            expected[key]={'size':row['size'],'sha256':row['sha256']}
+        cursor.close()
+        return expected,{'policy_removed_files':0,'policy_removed_bytes':0,'byte_recovery':'所有保留中的文件（含30天内删除文件）随备份保存。'}
     def obj(value):
         return json.loads(value) if isinstance(value,str) else value
     assets=rows('attachments',('id','project_id','stored_name','filename','sha256','file_size'))

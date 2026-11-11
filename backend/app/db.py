@@ -192,7 +192,8 @@ def _set_aside_old_database():
     revision = old_database_revision()
     if revision is None:
         return None
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    from uuid import uuid4
+    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid4().hex[:8]
     folder = DATA_DIR / f"old-{stamp}"
     folder.mkdir(parents=True, exist_ok=False)
     if _is_sqlite:
@@ -246,7 +247,12 @@ _ADVISORY_LOCK_KEY = 72109241
 def init_db():
     """Upgrade the schema through Alembic, then seed default data."""
     if _is_sqlite:
-        _init_db()
+        import fcntl
+        from app.config import DATA_DIR
+        descriptor=os.open(DATA_DIR / '.database-init.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,0o600)
+        with os.fdopen(descriptor,'w') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            _init_db()
         return
     from sqlalchemy import text
     conn = engine.connect()
@@ -263,20 +269,38 @@ def _init_db():
 
     SQLite 单进程直接调用（无锁路径不变）。
     """
-    _backup_before_migrate()
-    import app.models  # noqa: F401 - ensure models are registered
-    _set_aside_old_database()
+    import app.models
+    from sqlalchemy import inspect, text
+    from app.models import User
+    import json
+    from app.config import DATA_DIR
+    carry_file=DATA_DIR / '.v4-account-transfer.json'
+    if carry_file.is_symlink():raise RuntimeError('账号迁移状态路径不安全')
+    carried=json.loads(carry_file.read_text()) if carry_file.exists() else []
+    if old_database_revision() is not None:
+        with engine.connect() as connection:
+            if 'users' in inspect(connection).get_table_names():
+                cols={c['name'] for c in inspect(connection).get_columns('users')}
+                selected=[c for c in ('id','username','display_name','name','password_hash','role','is_active','token_version') if c in cols]
+                if {'username','password_hash'}<=cols:
+                    carried=[dict(row) for row in connection.execute(text('SELECT '+','.join(selected)+' FROM users')).mappings()]
+        if carried:
+            descriptor=os.open(carry_file,os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW,0o600)
+            with os.fdopen(descriptor,'w') as transfer:
+                json.dump(carried,transfer);transfer.flush();os.fsync(transfer.fileno())
+        _backup_before_migrate()
+        _set_aside_old_database()
     _alembic_sync_schema()
-
-    # Admin account, vehicle types and the built-in template.
-    from app.seed.seed_data import seed_all, seed_task_documents, seed_vehicle_types
-    from app.seed.default_template import seed_default_template
-    db = SessionLocal()
-    try:
+    from app.seed.seed_data import seed_all
+    with SessionLocal() as db:
+        for old in carried:
+            if db.query(User.id).filter_by(username=old['username']).first():continue
+            name=old.pop('name',None)
+            old['display_name']=old.get('display_name') or name or old['username']
+            old['role']='admin' if old.get('role')=='admin' else 'employee'
+            old['token_version']=(old.get('token_version') or 0)+1
+            db.add(User(**old))
+        db.flush()
         seed_all(db)
-        if seed_default_template(db):
-            seed_task_documents(db)
-        seed_vehicle_types(db)
         db.commit()
-    finally:
-        db.close()
+    carry_file.unlink(missing_ok=True)

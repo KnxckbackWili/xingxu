@@ -26,7 +26,6 @@ services:
       - AUTH_SIGNING_KEY=${AUTH_SIGNING_KEY:-}
       # 演练容器首次冷启动先 seed 演示账号，避免 web worker 崩溃（恢复演练随后用备份覆盖数据库）；
       # 恢复后即与生产快照一致，且端口仅绑定本机回环。
-      - SEED_DEMO_USERS=1
       - DATA_DIR=/app/data
       - USE_POSTGRES=1
       - PGDATA=/app/data/pgdata
@@ -40,7 +39,6 @@ services:
       - COOKIE_SAMESITE=lax
       - SCHEDULER_ENABLED=1
       - AGVPM_ENABLE_CACHE=1
-      - REPORT_WEEKLY_TIME=${REPORT_WEEKLY_TIME:-20:00}
       - WEB_CONCURRENCY=${WEB_CONCURRENCY:-2}
     volumes:
       - agvpm-drill-data:/app/data

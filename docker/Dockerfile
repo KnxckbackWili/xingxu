@@ -1,5 +1,6 @@
 # Build the frontend from the lockfile so a clean checkout is deployable.
 # 前端产物与 CPU 架构无关：固定在构建机原生平台编译一次，多架构构建时不经 QEMU 模拟运行 npm。
+ARG BUILDPLATFORM
 FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 
 WORKDIR /build/frontend
@@ -13,7 +14,7 @@ RUN npm run build
 # A1/A2：容器内由 supervisord 托管 postgres / web / scheduler，
 # USE_POSTGRES=1 时启用容器内 PostgreSQL（单容器架构，不额外起容器）。
 FROM python:3.12-slim-trixie
-ARG APP_VERSION=3.8.0
+ARG APP_VERSION=4.0.0
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Shanghai \
@@ -55,7 +56,6 @@ ENV GIT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision="${GIT_SHA}"
 
 ENV WEB_CONCURRENCY=2 \
-    AGVPM_ENABLE_CACHE=1 \
     # T024：FORWARDED_ALLOW_IPS 默认不信任任意来源（空 → uvicorn 仅回环 127.0.0.1 可信，
     # 见 supervisord.conf）；NPM 反代场景由 compose/.env 显式配置为可信地址/网段。
     FORWARDED_ALLOW_IPS= \

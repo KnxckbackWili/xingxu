@@ -1,0 +1,246 @@
+import io,os,sys,json,sqlite3,subprocess
+from datetime import timedelta
+from pathlib import Path
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect,select
+from app.models import User,Project,Item,File,Template,TemplateRow,VehicleType,now
+from app.db import engine,Base,SessionLocal
+from app.main import app
+from app.deps import validate_route_permissions
+
+def test_password_login_cookie_only(client):
+    assert client.get('/api/auth/me').json()['role']=='admin'
+    with TestClient(app) as c:
+        r=c.post('/api/auth/login',json={'username':'admin','password':'TestAdmin123!'})
+        assert r.status_code==200
+        assert set(r.json())=={'user'}
+        assert 'HttpOnly' in r.headers.get_list('set-cookie')[0]
+        assert not any('mfa' in path or '2fa' in path for path in app.openapi()['paths'])
+
+def test_login_rate_limited():
+    with TestClient(app) as c:
+        for _ in range(5):assert c.post('/api/auth/login',json={'username':'admin','password':'wrong'}).status_code==401
+        assert c.post('/api/auth/login',json={'username':'admin','password':'TestAdmin123!'}).status_code==429
+
+def test_cookie_writes_require_csrf(client):
+    del client.headers['X-CSRF-Token']
+    assert client.post('/api/projects',json={'name':'blocked'}).status_code==403
+
+def test_cross_origin_login_rejected():
+    with TestClient(app) as c:
+        assert c.post('/api/auth/login',json={'username':'admin','password':'TestAdmin123!'},headers={'origin':'https://other.example'}).status_code==403
+
+def test_employee_cannot_enter_settings(employee_client):
+    for path in ('users','system/backups','system/updates','trash/projects'):
+        assert employee_client.get('/api/'+path).status_code==403
+
+def test_disable_revokes_existing_session(client,employee_client,employee):
+    assert client.patch('/api/users/'+employee.id,json={'is_active':False}).status_code==200
+    assert employee_client.get('/api/auth/me').status_code==401
+
+def test_password_reset_revokes_existing_session(client,employee_client,employee):
+    assert client.post('/api/users/'+employee.id+'/reset-password',json={'password':'Changed123!'}).status_code==200
+    assert employee_client.get('/api/auth/me').status_code==401
+
+def test_change_own_password(client):
+    assert client.put('/api/auth/password',json={'old_password':'wrong','new_password':'NewPassword123!'}).status_code==400
+    assert client.put('/api/auth/password',json={'old_password':'TestAdmin123!','new_password':'NewPassword123!'}).status_code==200
+    assert client.get('/api/auth/me').status_code==401
+
+def test_create_and_edit_user(client):
+    r=client.post('/api/users',json={'username':'newuser','display_name':'小王','password':'NewUser123!'})
+    assert r.status_code==201,r.text
+    uid=r.json()['id']
+    assert client.patch('/api/users/'+uid,json={'display_name':'王工','role':'admin'}).json()['display_name']=='王工'
+    assert client.post('/api/users',json={'username':'newuser','display_name':'重复','password':'NewUser123!'}).status_code==409
+
+def test_no_self_demotion(client,admin):
+    assert client.patch('/api/users/'+admin.id,json={'is_active':False}).status_code==400
+    assert client.patch('/api/users/'+admin.id,json={'role':'employee'}).status_code==400
+
+def test_permissions_scan_detects_nested_missing_declaration():
+    from fastapi import FastAPI,APIRouter
+    validate_route_permissions(app)
+    bad=FastAPI();outer=APIRouter();inner=APIRouter(prefix='/api')
+    @inner.post('/unprotected')
+    def missing():return {}
+    outer.include_router(inner);bad.include_router(outer)
+    import pytest
+    with pytest.raises(RuntimeError,match='unprotected'):validate_route_permissions(bad)
+
+def test_exactly_sixteen_tables_model_matches_baseline():
+    assert len(Base.metadata.tables)==16
+    assert set(inspect(engine).get_table_names())==set(Base.metadata.tables)|{'alembic_version'}
+    from alembic.migration import MigrationContext
+    from alembic.autogenerate import compare_metadata
+    with engine.connect() as conn:
+        assert compare_metadata(MigrationContext.configure(conn),Base.metadata)==[]
+
+def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
+    from app import config
+    from app.services.cleanup import cleanup
+    at=now();old=at-timedelta(days=31)
+    p=Project(name='旧项目',created_by=admin.id,deleted_at=old);q=Project(name='最近删除',deleted_at=at-timedelta(days=2));db.add_all([p,q]);db.flush()
+    path=config.UPLOAD_DIR/p.id/'file';path.parent.mkdir(parents=True);path.write_bytes(b'test')
+    db.add(File(project_id=p.id,filename='file.txt',size=4,storage_path=str(path.relative_to(config.DATA_DIR))))
+    template=Template(name='旧模板',deleted_at=old);db.add(template);db.flush();db.add(TemplateRow(template_id=template.id,kind='work',name='子项'))
+    db.add(VehicleType(name='旧车型',deleted_at=old));db.commit();pid=p.id;qid=q.id
+    cleanup(db,at)
+    db.expire_all()
+    assert db.get(Project,pid) is None and db.get(Project,qid) is not None
+    assert not path.exists() and db.scalar(select(TemplateRow.id)) is not None
+    assert db.query(Template).filter_by(name='旧模板').first() is None
+
+def test_encrypted_backup_and_staged_restore(client):
+    from app import config
+    from app.services import backup_crypto as codec
+    r=client.put('/api/system/backup-encryption',json={'passphrase':'TestingBackupPassword123!'})
+    assert r.status_code==200,r.text
+    r=client.post('/api/system/backups',json={'label':'test'})
+    assert r.status_code==200,r.text
+    filename=r.json()['filename'];data=client.get('/api/system/backups/'+filename).content
+    assert not data.startswith(b'\x1f\x8b')
+    assert client.get('/api/system/backups').json()['items'][0]['encrypted']
+    if config.DATABASE_URL.startswith('sqlite'):
+        r=client.post('/api/system/restore?confirm=RESTORE',files={'file':(filename,data)},data={'passphrase':'TestingBackupPassword123!'})
+        assert r.status_code==200,r.text
+        pending=config.DATA_DIR/'restore-pending.tar.gz';assert pending.exists();pending.unlink()
+
+def test_update_status_preserves_protocol(client):
+    r=client.get('/api/system/updates')
+    assert r.status_code==200,r.text
+    assert r.json()['current']['version']=='4.0.0'
+
+def test_sqlite_old_database_accounts_preserved_without_mfa(tmp_path):
+    from app.routers.auth import hash_password
+    dbpath=tmp_path/'agvpm.db'
+    with sqlite3.connect(dbpath) as db:
+        db.execute('CREATE TABLE users (id text, username text, display_name text, password_hash text, role text, is_active boolean, token_version integer)')
+        db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?)',('old-admin','oldadmin','旧管理员',hash_password('OldPassword123!'),'admin',True,4))
+        db.execute('CREATE TABLE two_factor_credentials (user_id text)');db.execute('INSERT INTO two_factor_credentials VALUES (?)',('old-admin',))
+        db.execute('CREATE TABLE projects (id text)');db.execute("INSERT INTO projects VALUES ('old-project')")
+        db.execute('CREATE TABLE alembic_version (version_num text)');db.execute("INSERT INTO alembic_version VALUES ('h0b0000000003')")
+    (tmp_path/'uploads').mkdir();(tmp_path/'uploads'/'old.txt').write_text('old content')
+    env={**os.environ,'DATA_DIR':str(tmp_path),'DATABASE_URL':'sqlite:///'+str(dbpath)}
+    env.pop('INITIAL_ADMIN_PASSWORD',None)
+    code="from app.db import init_db,SessionLocal;init_db();from app.models import User,Project;from app.routers.auth import verify_password;from sqlalchemy import inspect;from app.db import engine;db=SessionLocal();u=db.query(User).one();assert u.username=='oldadmin' and u.token_version==5;assert verify_password('OldPassword123!',u.password_hash);assert db.query(Project).count()==0;assert 'two_factor_credentials' not in inspect(engine).get_table_names()"
+    r=subprocess.run([sys.executable,'-c',code],env=env,cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True)
+    assert r.returncode==0,r.stderr
+    old=list(tmp_path.glob('old-*'));assert len(old)==1
+    assert (old[0]/'uploads'/'old.txt').read_text()=='old content'
+    assert (old[0]/'agvpm.db').exists()
+
+def test_postgres_old_database_accounts_preserved(tmp_path):
+    import pytest,uuid
+    from sqlalchemy import create_engine,text
+    from app import config
+    if not config.DATABASE_URL.startswith('postgresql'):pytest.skip('PostgreSQL upgrade rehearsal runs in PG test pass')
+    from app.routers.auth import hash_password
+    name='xingxu_v4_test_upgrade_'+uuid.uuid4().hex[:12]
+    management=create_engine(engine.url.set(database='postgres'),isolation_level='AUTOCOMMIT')
+    with management.connect() as conn:conn.exec_driver_sql('CREATE DATABASE '+name)
+    old_engine=create_engine(engine.url.set(database=name))
+    try:
+        with old_engine.begin() as conn:
+            conn.exec_driver_sql('CREATE TABLE users (id varchar(36), username text, display_name text,password_hash text,role text,is_active boolean,token_version integer)')
+            conn.execute(text('INSERT INTO users VALUES (:id,:username,:display_name,:password_hash,:role,true,3)'),{'id':'old-pg-admin','username':'oldadmin','display_name':'旧管理员','password_hash':hash_password('OldPassword123!'),'role':'admin'})
+            conn.exec_driver_sql('CREATE TABLE projects (id text)');conn.exec_driver_sql("INSERT INTO projects VALUES ('old-project')")
+            conn.exec_driver_sql('CREATE TABLE two_factor_credentials (user_id text)')
+            conn.exec_driver_sql('CREATE TABLE alembic_version (version_num text)');conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('h0b0000000003')")
+        old_engine.dispose()
+        (tmp_path/'uploads').mkdir();(tmp_path/'uploads'/'old.txt').write_text('old-pg-upload')
+        env={**os.environ,'DATA_DIR':str(tmp_path),'DATABASE_URL':engine.url.set(database=name).render_as_string(hide_password=False)}
+        env.pop('INITIAL_ADMIN_PASSWORD',None)
+        code="from app.db import init_db,SessionLocal,engine;init_db();from app.models import User,Project;from app.routers.auth import verify_password;from sqlalchemy import inspect;db=SessionLocal();u=db.query(User).one();assert u.username=='oldadmin' and u.token_version==4;assert verify_password('OldPassword123!',u.password_hash);assert db.query(Project).count()==0;assert any(s.startswith('old_') for s in inspect(engine).get_schema_names());assert 'two_factor_credentials' not in inspect(engine).get_table_names()"
+        r=subprocess.run([sys.executable,'-c',code],env=env,cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True)
+        assert r.returncode==0,r.stderr
+        assert list(tmp_path.glob('old-*/uploads/old.txt'))
+    finally:
+        old_engine.dispose()
+        with management.connect() as conn:conn.exec_driver_sql('DROP DATABASE '+name+' WITH (FORCE)')
+        management.dispose()
+
+def test_revocation_between_auth_and_write_is_rejected(db,employee):
+    from app.deps import recheck_user
+    from fastapi import HTTPException
+    import pytest
+    employee._session_version=employee.token_version
+    with SessionLocal() as other:
+        user=other.get(User,employee.id);user.token_version+=1;other.commit()
+    with pytest.raises(HTTPException) as err:recheck_user(db,employee)
+    assert err.value.status_code==401
+
+def test_backup_rejects_missing_or_changed_file(client,db,admin):
+    from app import config
+    from app.services import backup_crypto as codec
+    from app.services.system_backup import create_backup
+    import hashlib,pytest
+    codec.set_passphrase(config.DATA_DIR,'TestingBackupPassword123!')
+    p=Project(name='原件核验',created_by=admin.id);db.add(p);db.flush()
+    path=config.UPLOAD_DIR/p.id/'original';path.parent.mkdir(parents=True);path.write_bytes(b'proof')
+    db.add(File(project_id=p.id,filename='evidence.txt',size=5,sha256=hashlib.sha256(b'proof').hexdigest(),storage_path=str(path.relative_to(config.DATA_DIR))))
+    db.commit()
+    path.write_bytes(b'wrong')
+    with pytest.raises(codec.BackupError,match='SHA-256'):create_backup('tampered')
+    path.unlink()
+    with pytest.raises(codec.BackupError):create_backup('missing')
+
+def test_update_maintenance_blocks_business_writes(client):
+    from app import config
+    marker=config.DATA_DIR/'update-maintenance.json';marker.write_text('{}')
+    try:
+        assert client.post('/api/projects',json={'name':'不应写入'}).status_code==503
+        assert client.get('/api/system/updates').status_code==200
+    finally:marker.unlink()
+
+def test_cleanup_retries_failed_disk_delete(db,admin,monkeypatch):
+    from app import config
+    from app.services.cleanup import cleanup
+    p=Project(name='等待清理');db.add(p);db.flush()
+    target=config.UPLOAD_DIR/p.id/'retry';target.parent.mkdir(parents=True);target.write_bytes(b'x')
+    db.add(File(project_id=p.id,filename='x',size=1,storage_path=str(target.relative_to(config.DATA_DIR)),deleted_at=now()-timedelta(days=31)));db.commit()
+    original=Path.unlink
+    def fail(path,*args,**kwargs):
+        if path==target.resolve():raise OSError('simulated disk failure')
+        return original(path,*args,**kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(Path,'unlink',fail)
+        assert cleanup(db)['pending_files']==1
+    assert target.exists()
+    assert cleanup(db)['pending_files']==0 and not target.exists()
+
+def test_upload_rejects_declared_oversize_before_reading_body(client,monkeypatch):
+    from app import config
+    monkeypatch.setattr(config,'MAX_UPLOAD_MB',1)
+    r=client.post('/api/projects/placeholder/files',content=b'',headers={'content-length':str(2*1024*1024),'content-type':'multipart/form-data; boundary=test'})
+    assert r.status_code==413
+
+def test_upload_rejects_chunked_oversize_before_end_of_stream(monkeypatch):
+    import asyncio
+    from app import config
+    from app.middleware import UploadBodyLimitMiddleware
+    from starlette.requests import Request
+    from starlette.exceptions import HTTPException
+    from starlette.responses import JSONResponse
+    monkeypatch.setattr(config,'MAX_UPLOAD_MB',1)
+    received=0
+    sent=[]
+    # Exercise the same Starlette multipart parser, without auth/database work.
+    async def parse(scope,receive,send):
+        try:
+            async with Request(scope,receive).form():pass
+            await JSONResponse({'ok':True})(scope,receive,send)
+        except HTTPException as exc:
+            await JSONResponse({'detail':exc.detail},status_code=exc.status_code)(scope,receive,send)
+    middleware=UploadBodyLimitMiddleware(parse)
+    prefix=b'--boundary\r\nContent-Disposition: form-data; name="file"; filename="large.txt"\r\nContent-Type: text/plain\r\n\r\n'
+    chunks=[prefix]+[b'x'*(128*1024)]*24+[b'\r\n--boundary--\r\n']
+    async def receive():
+        nonlocal received
+        chunk=chunks[received];received+=1
+        return {'type':'http.request','body':chunk,'more_body':received<len(chunks)}
+    async def send(message):sent.append(message)
+    scope={'type':'http','method':'POST','path':'/api/projects/p/files','headers':[(b'content-type',b'multipart/form-data; boundary=boundary')], 'app':app}
+    asyncio.run(middleware(scope,receive,send))
+    assert sent[0]['status']==413
+    assert received < len(chunks) and received<=11

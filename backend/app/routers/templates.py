@@ -1,363 +1,314 @@
-"""Template library: the built-in general template plus one template per vehicle type.
-
-A template's content is sections of one-row items (routers/template_items.py). The phases, tasks,
-document requirements, vehicle steps and procurement rows read here are compiled from those items
-and are what projects are generated from; they are not edited directly.
-"""
-
-from fastapi import APIRouter, Depends, HTTPException
-from typing import Optional
+"""四清单模板，复制到项目后不再联动。"""
+from datetime import timedelta
+import math
 from uuid import uuid4
-from pydantic import BaseModel, Field
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.services.system_permissions import route_permission
 from app.db import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, permission, recheck_user
+from app.models import Template, TemplateRow, User, ChangeLog
+from app.records import add_log, serialize, client_id, commit
+from app.routers.excel import xlsx_response
+from app.services.excel_io import read_workbook, read_sheet, workbook_bytes, MAX_EXCEL_BYTES
+from app.services.upload_safety import read_upload_limited
 from app.time_utils import utcnow
-from app.services.change_log import log_change
-from app.config import UPLOAD_DIR
-from app.models import User, Phase, Task, CheckItem, Template, TemplateDoc
 
-router = APIRouter(prefix="/templates", tags=["模板"])
-
-DEFAULT_TEMPLATE_ID = "default"
+router = APIRouter(prefix="/api/templates", tags=["模板"])
+KINDS = {"work": "工作", "document": "资料", "step": "车辆环节", "item": "物品"}
+COLS = {"work": [("stage", "阶段"), ("name", "工作项")], "document": [("name", "资料名称")], "step": [("name", "环节名称")], "item": [("name", "名称"), ("spec", "规格"), ("quantity", "数量"), ("unit", "单位")]}
+ROW_FIELDS = {"kind", "stage", "name", "spec", "quantity", "unit", "sort_order"}
 
 
-def _vehicle_template_steps(db,template_id):
-    from app.services.vehicle_progress import template_steps
-    from types import SimpleNamespace
-    from app.services.vehicle_progress import DEFAULT_STEPS
-    return template_steps(db,template_id) or [SimpleNamespace(key=k,name=n) for k,n in DEFAULT_STEPS]
+def get_template(db, tid, *, lock=False, deleted=False):
+    if lock:
+        db.execute(update(Template).where(Template.id == tid).values(rev=Template.rev))
+    row = db.get(Template, tid, populate_existing=True)
+    if row is None or (row.deleted_at and not deleted):
+        raise HTTPException(404, "模板不存在或已删除")
+    return row
 
 
-# ===== Template metadata =====
+def touch(db, template):
+    db.flush()
+    db.execute(update(Template).where(Template.id == template.id).values(rev=Template.rev + 1, updated_at=utcnow()))
 
-@router.get("")
-@route_permission('system.templates.read')
-def list_templates(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    result = [{
-        "id": DEFAULT_TEMPLATE_ID,
-        "name": "通用模板",
-        "description": "没有专用模板的车型用它；新建车型模板时也从它复制",
-        "version": 1,
-        "status": "published",
-        "usage_count": 0,
-        "is_system": True,
-        "vehicle_type": None,
-    }]
-    from app.models import Project as _P
-    # The default template is represented by the virtual "default" entry above.
-    # Older databases also contain a metadata row for it; do not expose it twice.
-    for t in db.query(Template).filter(Template.is_system.is_(False)).order_by(Template.created_at).all():
-        result.append({
-            "id": t.id,
-            "name": t.name,
-            "description": t.description,
-            "is_system": False,
-            "vehicle_type": t.vehicle_type or None,
-            "version": t.version or 1,
-            "status": t.status or "draft",
-            "usage_count": db.query(_P).filter(_P.template_id == t.id).count(),
-        })
-    from app.services.template_items import summary
-    counts = summary(db)
-    empty = {"work": 0, "file": 0, "purchase": 0, "files": 0, "sections": 0}
-    for row in result:
-        row["summary"] = counts.get(row["id"], empty)
+
+def detail(db, template):
+    rows = db.query(TemplateRow).filter_by(template_id=template.id, deleted_at=None).order_by(TemplateRow.sort_order, TemplateRow.created_at).all()
+    data = serialize(template)
+    return {**data, "template": data, "rows": [serialize(r) for r in rows]}
+
+
+def values_checked(payload, *, row=False, create=False):
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "数据格式不正确")
+    permitted = ROW_FIELDS if row else {"name", "note"}
+    if set(payload) - permitted:
+        raise HTTPException(422, "包含未知栏目")
+    result = {}
+    for key, value in payload.items():
+        if key == "quantity":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise HTTPException(422, "数量须为大于等于零的数值")
+        elif key == "sort_order":
+            if isinstance(value, bool) or not isinstance(value, int) or abs(value) > 1000000:
+                raise HTTPException(422, "顺序须为整数")
+        else:
+            if not isinstance(value, str):
+                raise HTTPException(422, "请填写文字")
+            value = value.strip()
+            if len(value) > (10000 if key == "note" else 50 if key == "unit" else 200):
+                raise HTTPException(422, "文字超出长度限制")
+            if key == "name" and not value:
+                raise HTTPException(422, "名称不能为空")
+            if key == "kind" and value not in KINDS:
+                raise HTTPException(422, "模板清单类型不正确")
+        result[key] = value
+    if create and (not result.get("name") or (row and not result.get("kind"))):
+        raise HTTPException(422, "请填写名称与清单类型")
     return result
 
 
-class TemplateCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=200)
-    description: str = ""
-    copy_from: Optional[str] = None
-    vehicle_type: Optional[str] = Field(default=None, max_length=50)
+def patch(db, user, target, payload, *, is_row=False):
+    if not isinstance(payload, dict) or not payload:
+        raise HTTPException(422, "没有要保存的栏目")
+    desired = {}
+    for field, change in payload.items():
+        if field not in (ROW_FIELDS if is_row else {"name", "note"}):
+            raise HTTPException(422, "未知栏目")
+        if not isinstance(change, dict) or set(change) != {"from", "to"}:
+            raise HTTPException(422, "每个栏目须提供 from 和 to")
+        current = getattr(target, field)
+        if current != change["from"]:
+            last = db.query(ChangeLog).filter_by(row_id=target.id, field=field).order_by(ChangeLog.seq.desc()).first()
+            raise HTTPException(409, {"field": field, "current": current, "changed_by": last.user_name if last else "其他成员"})
+        desired[field] = change["to"]
+    desired = values_checked(desired, row=is_row)
+    for field, value in desired.items():
+        old = getattr(target, field)
+        if old != value:
+            setattr(target, field, value)
+            add_log(db, user, None, "template-rows" if is_row else "templates", target, "update", field, old, value)
 
 
-def _vehicle_type(db: Session, value: Optional[str], template_id: Optional[str] = None) -> Optional[str]:
-    """Blank = general template. One template per vehicle type, so a type already taken by another template is refused."""
-    value = (value or "").strip() or None
-    if value is None:
-        return None
-    taken = db.query(Template).filter(Template.vehicle_type == value, Template.is_system.is_(False))
-    if template_id:
-        taken = taken.filter(Template.id != template_id)
-    other = taken.first()
-    if other is not None:
-        raise HTTPException(status_code=409, detail=f"车型「{value}」已有模板「{other.name}」，一个车型只用一个模板")
-    return value
+@router.get("")
+def list_templates(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [detail(db, t) for t in db.query(Template).filter_by(deleted_at=None).order_by(Template.created_at)]
 
 
 @router.post("")
-@route_permission('system.templates.manage')
-def create_template(data: TemplateCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if data.copy_from and data.copy_from != DEFAULT_TEMPLATE_ID and db.get(Template, data.copy_from) is None:
-        raise HTTPException(status_code=404, detail="来源模板不存在，请刷新后重试")
-    t = Template(name=data.name, description=data.description, is_system=False, vehicle_type=_vehicle_type(db, data.vehicle_type))
-    db.add(t)
+@permission("authenticated")
+def create_template(payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rid = client_id(payload.pop("id", None))
+    existing = db.get(Template, rid)
+    if existing:
+        if existing.deleted_at:
+            raise HTTPException(409, "此模板已删除，请先恢复")
+        return detail(db, existing)
+    recheck_user(db, user)
+    row = Template(id=rid, created_by=user.id, **values_checked(payload, create=True))
+    db.add(row)
     db.flush()
-    src = data.copy_from or DEFAULT_TEMPLATE_ID
-    from app.services.document_requirements import lock_templates, recheck_authority
-    from app.services.template_items import copy_template
-    lock_templates(db, src, t.id)
-    recheck_authority(db, user.id)
-    copy_template(db, src, t.id)
-    db.flush()
-    # C2-4：复制模板补审计
-    log_change(db, None, "template", t.id, "create", user.id,
-               f"创建模板「{t.name}」（从{'通用模板' if src == DEFAULT_TEMPLATE_ID else src}复制）")
-    db.commit()
-    return {"id": t.id, "name": t.name}
+    add_log(db, user, None, "templates", row, "create")
+    commit(db)
+    return detail(db, row)
 
 
-class TemplateRename(BaseModel):
-    name: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = Field(default=None, max_length=2000)
-    vehicle_type: Optional[str] = Field(default=None, max_length=50)
-
-
-@router.put("/{template_id}")
-@route_permission('system.templates.manage')
-def rename_template(template_id: str, data: TemplateRename, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if template_id == DEFAULT_TEMPLATE_ID:
-        raise HTTPException(status_code=400, detail="通用模板不能重命名")
-    from app.services.document_requirements import lock_templates, recheck_authority
-    if db.get(Template, template_id) is None:
-        raise HTTPException(status_code=404, detail="模板不存在")
-    lock_templates(db, template_id)
-    recheck_authority(db, user.id)
-    t = db.get(Template, template_id)
-    name = data.name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="模板名称不能为空")
-    old = {"name": t.name, "description": t.description, "vehicle_type": t.vehicle_type}
-    t.name = name
-    if data.description is not None:
-        t.description = data.description.strip()
-    if "vehicle_type" in data.model_fields_set:
-        t.vehicle_type = _vehicle_type(db, data.vehicle_type, t.id)
-    log_change(db, None, "template", t.id, "update", user.id, f"修改模板「{t.name}」的名称、说明或车型", old, {"name": t.name, "description": t.description, "vehicle_type": t.vehicle_type})
-    db.commit()
-    return {"id": t.id, "name": t.name, "description": t.description, "vehicle_type": t.vehicle_type}
-
-
-@router.post("/{template_id}/publish")
-@route_permission('system.templates.manage')
-def publish_template(template_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    from app.services.document_requirements import lock_templates, recheck_authority
-    lock_templates(db, template_id)
-    recheck_authority(db, user.id)
-    # 发布：保存当前树为新版本（version+1, status=published）。已生成项目不受影响（任务快照），新项目用新版本。
-    if template_id == DEFAULT_TEMPLATE_ID:
-        raise HTTPException(status_code=400, detail="通用模板始终为已发布状态")
-    t = db.get(Template, template_id)
-    if t is None:
-        raise HTTPException(status_code=404, detail="模板不存在")
-    new_version = (t.version or 1) + 1
-    t.version = new_version
-    t.status = "published"
-    # C2-3：发布时生成完整版本快照（阶段/模块/任务/检查项/参考文档 JSON），保留最近 10 版
-    from app.services.template_items import tree
-    snapshot = tree(db, template_id)
-    from app.services.document_requirements import list_requirements
-    from app.services.vehicle_progress import template_steps
-    snapshots = list(t.snapshots or [])
-    snapshots.append({
-        "version": new_version,
-        "at": utcnow().isoformat(),
-        "by": user.id,
-        "snapshot": snapshot,
-        "document_requirements": list_requirements(db, template_id),
-        "vehicle_steps": [{"key":r.key,"name":r.name} for r in template_steps(db, template_id)],
-    })
-    t.snapshots = snapshots[-10:]
-    db.flush()
-    # C2-4：发布补审计
-    log_change(db, None, "template", template_id, "publish", user.id,
-               f"发布模板「{t.name}」v{new_version}（快照已存档）",
-               {"version": new_version - 1}, {"version": new_version})
-    db.commit()
-    return {"message": f"已发布 v{new_version}", "version": new_version}
-
-
-def _remove_template(db: Session, t: Template, user: User):
-    """Delete a non-default template's own rows; projects keep their frozen copies."""
-    from app.services.document_requirements import clear_requirements
-    template_id = t.id
-    from app.services.template_items import clear_content
-    clear_content(db, template_id)
-    clear_requirements(db, template_id)
-    _delete_tree(db, template_id)
-    from app.models import TemplateProcurementItem
-    db.query(TemplateProcurementItem).filter_by(template_id=template_id).delete()
-    from app.models import VehicleStep
-    db.query(VehicleStep).filter_by(template_id=template_id).delete()
-    db.delete(t)
-
-
-@router.delete("/{template_id}")
-@route_permission('system.templates.manage')
-def delete_template(template_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if template_id == DEFAULT_TEMPLATE_ID:
-        raise HTTPException(status_code=400, detail="通用模板不能删除")
-    t = db.get(Template, template_id)
-    if t is None:
-        raise HTTPException(status_code=404, detail="模板不存在")
-    from app.services.document_requirements import lock_templates, recheck_authority
-    lock_templates(db, template_id)
-    recheck_authority(db, user.id)
-    log_change(db, None, "template", template_id, "delete", user.id, f"删除模板「{t.name}」")
-    _remove_template(db, t, user)
-    db.commit()
-    return {"message": "模板已删除"}
-
-
-# ===== Tree copy/delete =====
-
-
-def _delete_tree(db: Session, template_id: Optional[str]):
-    # 先收集任务 id 级联清理参考文档（TemplateDoc 无外键级联）
-    task_ids = [tid for (tid,) in db.query(Task.id).filter(
-        Task.template_id == template_id, Task.project_id.is_(None)).all()]
-    if task_ids:
-        db.query(TemplateDoc).filter(TemplateDoc.task_id.in_(task_ids)).delete()
-    db.query(CheckItem).filter(CheckItem.template_id == template_id, CheckItem.project_id.is_(None)).delete()
-    db.query(Task).filter(Task.template_id == template_id, Task.project_id.is_(None)).delete()
-    db.query(Phase).filter(Phase.template_id == template_id, Phase.project_id.is_(None)).delete()
-
-
-def _tid(template_id: str):
-    return None if template_id == DEFAULT_TEMPLATE_ID else template_id
-
-
-# ===== Tree read =====
-
-# 全局默认模板（模板中心前端调用 /templates/tree 与 /templates/export/json，无 template_id）
-
-
-@router.get("/{template_id}/procurements")
-@route_permission('system.templates.read')
-def list_template_procurements(template_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """常用采购项库（default = 系统默认模板）。"""
-    from app.models import TemplateProcurementItem as _TPI
-    tid = _tid(template_id)
-    rows = db.query(_TPI).filter(_TPI.template_id == tid).order_by(_TPI.sort_order).all()
-    return [
-        {
-            "id": t.id, "name": t.name, "unit": t.unit,
-            "spec": t.spec, "is_required": t.is_required, "risk": t.risk,
-        }
-        for t in rows
-    ]
-
-
-from fastapi import UploadFile, File, Form as FastForm
-from starlette.responses import FileResponse
-from app.config import MAX_UPLOAD_SIZE
-import os as _os
-from app.models import TemplateDoc as _TDoc
-
-
-def _doc_dict(d: _TDoc) -> dict:
-    return {
-        "id": d.id, "task_id": d.task_id, "filename": d.filename, "file_size": d.file_size,
-        "content_type": d.content_type, "note": d.note,
-        "uploaded_at": d.uploaded_at.isoformat() if d.uploaded_at else None,
-    }
-
-
-def _check_template_task(db, template_id: str, task_id: str) -> _TDoc.__mro__[0]:
-    """校验模板任务存在（默认模板或指定模板的任务）。"""
-    tid = _tid(template_id)
-    t = db.get(Task, task_id)
-    if t is None or t.project_id is not None or t.template_id != tid:
-        raise HTTPException(status_code=404, detail="模板任务不存在")
-    return t
-
-
-@router.get("/{template_id}/tasks/{task_id}/reference-docs")
-@route_permission('system.templates.read')
-def list_template_task_docs(template_id: str, task_id: str,
-                            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """模板任务参考文档列表（模板中心对所有登录用户可见）。"""
-    _check_template_task(db, template_id, task_id)
-    docs = db.query(_TDoc).filter(_TDoc.task_id == task_id).order_by(_TDoc.uploaded_at).all()
-    return [_doc_dict(d) for d in docs]
-
-
-@router.post("/{template_id}/tasks/{task_id}/reference-docs")
-@route_permission('system.templates.manage')
-async def upload_template_task_doc(template_id: str, task_id: str,
-                                   file: UploadFile = File(...), note: str = FastForm(default=""),
-                                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """模板任务上传参考文档（写需要模板维护权限，留审计）。"""
-    t = _check_template_task(db, template_id, task_id)
-    from app.services.upload_safety import read_upload_limited
-    data = await read_upload_limited(file, MAX_UPLOAD_SIZE)
-    stored = f"{uuid4().hex}{_os.path.splitext(file.filename or '')[-1]}"
-    path = UPLOAD_DIR / stored
+@router.post("/import")
+@permission("authenticated")
+async def import_template(preview: bool = True, name: str = Form(""), file: UploadFile = File(...), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    raw = await read_upload_limited(file, MAX_EXCEL_BYTES, "Excel")
+    wb = read_workbook(raw)
+    rows, errors = [], []
     try:
-        with open(UPLOAD_DIR / stored, "wb") as f:
-            f.write(data)
-        d = _TDoc(template_id=_tid(template_id), task_id=task_id, filename=file.filename or stored,
-                  stored_name=stored, file_size=len(data), content_type=file.content_type or "",
-                  note=note[:300], uploaded_by=user.id)
-        db.add(d)
-        db.flush()
-        log_change(db, None, "template", template_id, "update", user.id,
-                   f"模板任务「{t.name}」添加参考文档：{d.filename}")
-        db.commit()
-    except Exception:
-        db.rollback()
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            import logging
-            logging.getLogger(__name__).warning("Uncommitted template file cleanup deferred")
-        raise
-    return _doc_dict(d)
-
-
-@router.delete("/{template_id}/tasks/{task_id}/reference-docs/{doc_id}")
-@route_permission('system.templates.manage')
-def delete_template_task_doc(template_id: str, task_id: str, doc_id: str,
-                             user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """删除模板任务参考文档（含物理文件）。"""
-    _check_template_task(db, template_id, task_id)
-    d = db.get(_TDoc, doc_id)
-    if d is None or d.task_id != task_id:
-        raise HTTPException(status_code=404, detail="参考文档不存在")
-    fname = d.filename
-    path = UPLOAD_DIR / d.stored_name
-    from app.models import DocumentTemplateFile
-    retained = db.query(DocumentTemplateFile.id).filter_by(stored_name=d.stored_name).first() is not None
-    db.delete(d)
+        for kind, title in KINDS.items():
+            if title not in wb.sheetnames:
+                errors.append({"row": 0, "message": f"缺少工作表：{title}"})
+                continue
+            values, invalid = read_sheet(wb[title], COLS[kind], {"name"}, {"名称": "name", "工作名称": "name", "资料": "name", "环节": "name"})
+            errors.extend([{**e, "sheet": title} for e in invalid])
+            for value in values:
+                try:
+                    fields = {k: str(v if v is not None else "") for k, v in value.items() if k != "_row"}
+                    if "quantity" in fields:
+                        fields["quantity"] = float(fields["quantity"] or 1)
+                    rows.append(values_checked({**fields, "kind": kind}, row=True, create=True))
+                except (ValueError, HTTPException) as error:
+                    errors.append({"sheet": title, "row": value["_row"], "message": str(error.detail if isinstance(error, HTTPException) else error)})
+        template_name = name.strip() or str(wb.properties.title or (file.filename or "导入模板").rsplit(".", 1)[0])[:200]
+    finally:
+        wb.close()
+    result = {"creates": len(rows), "updates": 0, "errors": errors, "name": template_name, "sample": rows[:8]}
+    if preview:
+        return result
+    if errors:
+        raise HTTPException(422, {"message": "导入失败，未写入任何内容", **result})
+    recheck_user(db, user)
+    template = Template(id=str(uuid4()), name=template_name, created_by=user.id)
+    db.add(template)
     db.flush()
-    log_change(db, None, "template", template_id, "update", user.id, f"模板任务参考文档删除：{fname}")
-    db.commit()
-    # A failed database/audit commit must leave the referenced file readable.
-    # Physical cleanup follows successful logical deletion; an orphan is safer
-    # than an existing reference to a destroyed file and can be swept later.
-    try:
-        if not retained:
-            path.unlink(missing_ok=True)
-    except OSError:
-        import logging
-        logging.getLogger(__name__).warning("Template reference cleanup deferred: %s", doc_id)
-    return {"message": "已删除"}
+    for i, fields in enumerate(rows):
+        row = TemplateRow(id=str(uuid4()), template_id=template.id, created_by=user.id, sort_order=i, **fields)
+        db.add(row)
+    add_log(db, user, None, "templates", template, "import")
+    commit(db)
+    return {**result, **detail(db, template), "imported": True}
 
 
-@router.get("/{template_id}/tasks/{task_id}/reference-docs/{doc_id}/download")
-@route_permission('system.templates.read')
-def download_template_task_doc(template_id: str, task_id: str, doc_id: str,
-                               user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """下载模板任务参考文档。"""
-    _check_template_task(db, template_id, task_id)
-    d = db.get(_TDoc, doc_id)
-    if d is None or d.task_id != task_id:
-        raise HTTPException(status_code=404, detail="参考文档不存在")
-    path = UPLOAD_DIR / d.stored_name
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="参考文档文件已丢失")
-    return FileResponse(path=str(path), filename=d.filename, media_type=d.content_type or "application/octet-stream")
+@router.get("/{tid}")
+def read_template(tid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return detail(db, get_template(db, tid))
+
+
+@router.patch("/{tid}")
+@permission("authenticated")
+def update_template(tid: str, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    patch(db, user, template, payload)
+    touch(db, template)
+    commit(db)
+    return detail(db, template)
+
+
+@router.delete("/{tid}")
+@permission("authenticated")
+def delete_template(tid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    template.deleted_at = utcnow()
+    add_log(db, user, None, "templates", template, "delete")
+    touch(db, template)
+    commit(db)
+    return {"ok": True}
+
+
+@router.post("/{tid}/restore")
+@permission("authenticated")
+def restore_template(tid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True, deleted=True)
+    recheck_user(db, user)
+    if template.deleted_at and template.deleted_at < utcnow() - timedelta(days=30):
+        raise HTTPException(410, "已超过 30 天恢复期")
+    template.deleted_at = None
+    add_log(db, user, None, "templates", template, "restore")
+    touch(db, template)
+    commit(db)
+    return detail(db, template)
+
+
+@router.post("/{tid}/copy")
+@permission("authenticated")
+def copy_template(tid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    source = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    target = Template(id=str(uuid4()), name=source.name[:190] + " · 副本", note=source.note, created_by=user.id)
+    db.add(target)
+    db.flush()
+    for row in db.query(TemplateRow).filter_by(template_id=tid, deleted_at=None).all():
+        db.add(TemplateRow(id=str(uuid4()), template_id=target.id, created_by=user.id, **{field: getattr(row, field) for field in ROW_FIELDS}))
+    add_log(db, user, None, "templates", target, "create")
+    commit(db)
+    return detail(db, target)
+
+
+@router.get("/{tid}/export.xlsx")
+def export_template(tid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid)
+    rows = db.query(TemplateRow).filter_by(template_id=tid, deleted_at=None).order_by(TemplateRow.sort_order).all()
+    data = workbook_bytes([(title, COLS[kind], [serialize(r) for r in rows if r.kind == kind]) for kind, title in KINDS.items()])
+    return xlsx_response(data, template.name + ".xlsx")
+
+
+@router.post("/{tid}/rows")
+@permission("authenticated")
+def add_row(tid: str, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    rid = client_id(payload.pop("id", None))
+    existing = db.get(TemplateRow, rid)
+    if existing:
+        if existing.template_id != tid or existing.deleted_at:
+            raise HTTPException(409, "记录编号已使用")
+        return serialize(existing)
+    values = values_checked(payload, row=True, create=True)
+    if "sort_order" not in values:
+        values["sort_order"] = db.query(TemplateRow).filter_by(template_id=tid).count()
+    row = TemplateRow(id=rid, template_id=tid, created_by=user.id, **values)
+    db.add(row)
+    db.flush()
+    add_log(db, user, None, "template-rows", row, "create", new={"template_id": tid})
+    touch(db, template)
+    commit(db)
+    return serialize(row)
+
+
+@router.put("/{tid}/rows/order")
+@permission("authenticated")
+def reorder(tid: str, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    ids = payload.get("ids", [])
+    if not isinstance(ids, list) or not all(isinstance(rid, str) for rid in ids) or len(set(ids)) != len(ids):
+        raise HTTPException(422, "排序编号不能重复")
+    rows = {r.id: r for r in db.query(TemplateRow).filter_by(template_id=tid, deleted_at=None)}
+    if any(rid not in rows for rid in ids):
+        raise HTTPException(422, "排序中有不属于此模板的行")
+    for order, rid in enumerate(ids):
+        row = rows[rid]
+        if row.sort_order != order:
+            add_log(db, user, None, "template-rows", row, "update", "sort_order", row.sort_order, order)
+            row.sort_order = order
+    touch(db, template)
+    commit(db)
+    return detail(db, template)
+
+
+def template_row(db, tid, rid, deleted=False):
+    row = db.get(TemplateRow, rid)
+    if not row or row.template_id != tid or (row.deleted_at and not deleted):
+        raise HTTPException(404, "模板清单行不存在")
+    return row
+
+
+@router.patch("/{tid}/rows/{rid}")
+@permission("authenticated")
+def update_row(tid: str, rid: str, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    row = template_row(db, tid, rid)
+    patch(db, user, row, payload, is_row=True)
+    touch(db, template)
+    commit(db)
+    return serialize(row)
+
+
+@router.delete("/{tid}/rows/{rid}")
+@permission("authenticated")
+def delete_row(tid: str, rid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    row = template_row(db, tid, rid)
+    row.deleted_at = utcnow()
+    add_log(db, user, None, "template-rows", row, "delete", new={"template_id": tid})
+    touch(db, template)
+    commit(db)
+    return {"ok": True}
+
+
+@router.post("/{tid}/rows/{rid}/restore")
+@permission("authenticated")
+def restore_row(tid: str, rid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    template = get_template(db, tid, lock=True)
+    recheck_user(db, user)
+    row = template_row(db, tid, rid, deleted=True)
+    if row.deleted_at and row.deleted_at < utcnow() - timedelta(days=30):
+        raise HTTPException(410, "已超过 30 天恢复期")
+    row.deleted_at = None
+    add_log(db, user, None, "template-rows", row, "restore")
+    touch(db, template)
+    commit(db)
+    return serialize(row)

@@ -15,21 +15,15 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.services import backup_crypto as codec
-from app.services.change_log import log_change
+from app.services.admin_audit import log_change
 from app.services.system_backup import BACKUP_DIR, PENDING_RESTORE, create_backup, validate_archive
-from app.services.system_permissions import has_permission, route_permission
+from app.deps import permission, require_admin, recheck_user
 
-router = APIRouter(prefix="/system", tags=["系统管理"])
+router = APIRouter(prefix="/api/system", tags=["系统管理"])
 
 
 def backup_permission(capability: str, *, real_admin=False):
-    def checker(actor: User = Depends(get_current_user)):
-        if (real_admin and actor.role != "admin") or not has_permission(actor, capability):
-            raise HTTPException(status_code=403, detail="没有权限执行此备份操作")
-        return actor
-    checker.required_permissions = (capability,)
-    checker.capability = capability
-    return checker
+    return require_admin
 
 
 class BackupCreate(BaseModel):
@@ -53,7 +47,7 @@ def _item(path: Path) -> dict:
 
 
 @router.get("/backups")
-@route_permission("system.backups.read")
+@permission('admin')
 def list_backups(_: User = Depends(backup_permission("system.backups.read"))):
     items = sorted([path for pattern in ("agvpm-*.tar.gz", "agvpm-*.tar.gz.agvenc")
                     for path in BACKUP_DIR.glob(pattern) if not path.is_symlink() and path.is_file()],
@@ -65,7 +59,7 @@ def list_backups(_: User = Depends(backup_permission("system.backups.read"))):
 
 
 @router.put("/backup-encryption")
-@route_permission("system.backups.configure")
+@permission('admin')
 def configure_encryption(body: BackupEncryption,
                          actor: User = Depends(backup_permission("system.backups.configure", real_admin=True)),
                          db: Session = Depends(get_db)):
@@ -82,7 +76,7 @@ def configure_encryption(body: BackupEncryption,
 
 
 @router.post("/backups")
-@route_permission("system.backups.create")
+@permission('admin')
 def create_system_backup(body: BackupCreate, actor: User = Depends(backup_permission("system.backups.create")),
                          db: Session = Depends(get_db)):
     try:
@@ -109,7 +103,7 @@ def _backup_path(filename: str) -> Path:
 
 
 @router.get("/backups/{filename}")
-@route_permission("system.backups.download")
+@permission('admin')
 def download_backup(filename: str, actor: User = Depends(backup_permission("system.backups.download")),
                     db: Session = Depends(get_db)):
     path = _backup_path(filename)
@@ -132,7 +126,7 @@ def download_backup(filename: str, actor: User = Depends(backup_permission("syst
 
 
 @router.delete("/backups/{filename}")
-@route_permission("system.backups.delete")
+@permission('admin')
 def delete_backup(filename: str, actor: User = Depends(backup_permission("system.backups.delete")),
                   db: Session = Depends(get_db)):
     path = _backup_path(filename)
@@ -150,7 +144,7 @@ def delete_backup(filename: str, actor: User = Depends(backup_permission("system
 
 
 @router.post("/restore")
-@route_permission("system.backups.restore")
+@permission('admin')
 async def stage_restore(file: UploadFile = File(...), confirm: str = "",
                         passphrase: SecretStr = Form(default=SecretStr("")),
                         actor: User = Depends(backup_permission("system.backups.restore")),

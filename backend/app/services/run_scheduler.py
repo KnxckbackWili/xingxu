@@ -1,33 +1,12 @@
-"""独立调度器进程入口（A2：单容器由 supervisord 托管，避免多 worker 各起一个调度器导致重复通知）。
-
-用法：python -m app.services.run_scheduler
-Web worker（uvicorn）内保持 SCHEDULER_ENABLED=0；本进程负责日报/周报/SLA 扫描。
-"""
-
-import logging
-import time
-
-logger = logging.getLogger("scheduler.runner")
-
+"""One independent process: daily retention only."""
+from apscheduler.schedulers.blocking import BlockingScheduler
+from app.config import TIMEZONE
+from app.db import init_db
+from app.services.cleanup import run_cleanup
 
 def main():
-    from app.services.report_scheduler import start_scheduler
-    from app.services.system_updates import is_maintenance
-
-    # The replacement container starts before the host completes verification.
-    # Do not run scheduled business writes until that maintenance window ends.
-    while is_maintenance():
-        time.sleep(2)
-    sched = start_scheduler()
-    logger.info("独立调度器已启动（资料截止/周报/存储维护/通知投递）")
-    try:
-        while True:
-            time.sleep(60)
-    except (KeyboardInterrupt, SystemExit):
-        logger.info("独立调度器退出")
-        sched.shutdown(wait=False)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    main()
+    init_db()
+    scheduler=BlockingScheduler(timezone=TIMEZONE)
+    scheduler.add_job(run_cleanup,'cron',hour=3,minute=15,id='retention',max_instances=1,coalesce=True)
+    scheduler.start()
+if __name__=='__main__':main()

@@ -1,23 +1,25 @@
-# 使用与维护文档
+# 使用总览
 
-这些文档只写现在的规则和操作。每个版本改了什么见 [CHANGELOG](../CHANGELOG.md)。
+首页一行一个项目，分别显示车辆、工作、问题、资料、物品的缺口。点数字进入对应页签并启用“只看没做的”；点项目行展开具体缺口。“已结束”项目收在折叠区。
 
-## 开始使用
+新建项目填写名称、客户、合同号，选择模板和初始车辆数。模板会复制四张清单；项目中的修改不影响模板。
 
-- [员工：建项目、资料、车辆、本周工作与问题](quickstart-employee.md)
-- [系统管理员：账号、安全、备份与存储](quickstart-admin.md)
-- [术语表](glossary.md)
+进入项目后点格子直接改，回车或离开格子保存，Esc 放弃；最后一行回车新增。勾选自动记录操作者和时间。删除后可在提示条撤销，或在操作记录内于30天内恢复。删除整个项目限管理员。
 
-## 按业务查规则
+车辆编号在项目内唯一。点车辆编号查看车辆记录，记录分类为故障、维修、保养、检查、其他。车辆环节支持增改、排序、删除及整列打勾。
 
-| 需要了解 | 说明 |
-|---|---|
-| 项目人工状态、实际签单日期 | [项目状态](project-lifecycle-v3.md)、[关键事件](project-events.md)、[问题闭环与验收](completion-review.md) |
-| 资料要求、文件、截止与触发 | [项目模板（段落 + 一件事一行）](project-templates.md)、[模板阶段主线](template-stage-backbone.md)、[资料要求模板](document-requirement-templates.md)、[项目清单](project-documents.md)、[截止提醒](document-deadlines.md)、[事故/质量/离场触发](triggered-documents.md) |
-| 表单与车辆事实 | [生成 Excel/Word](generated-document-forms.md)、[车辆进度](vehicle-progress.md)、[逐车检查](vehicle-checks.md)、[逐车资料](vehicle-documents.md) |
-| 账号与保密 | [账号与权限](accounts.md)、[数据可见性](data-visibility.md)、[保密](confidential-documents.md)、[二次验证](two-factor-auth.md) |
-| 页面外观 | [界面样式](visual-style.md)、[页面地图](page-map.md) |
-| 上传、清理与数据保全 | [续传和存储](resumable-storage.md)、[加密备份](encrypted-backups.md)、[回收站](project-retention.md) |
-| 本周工作、本人记录 | [实际操作与修订](field-week.md) |
-| 周计划、日历与消息 | [周计划](weekly-plans.md)、[年度节假日](holiday-calendars.md)、[消息规则](notifications.md) |
-| 开发和运维 | [编码指引](../CLAUDE.md)、[接口权限声明](route-permissions.md)、[部署](deployment.md)、[更新与恢复](software-updates.md) |
+问题在顶部输入一句话回车上报，可以选关联车辆、补处理结果和上传照片。资料分为要交清单和其他文件，支持拖入上传。物品按名称、规格、数量、单位登记并标记已到。
+
+模板和车型库所有成员均可维护。设置仅管理员可进入，用于账号、备份、更新和已删除项目。右上角可修改自己的密码、切换主题或退出。
+
+断网时保留输入草稿并提示暂不能保存，联网后手动重试。多人编辑和冲突选择见 [多人编辑](collaboration.md)。
+
+## 文档
+
+- [术语与缺口规则](glossary.md)
+- [数据表](data-model.md)
+- [接口、文件和Excel](api.md)
+- [多人编辑](collaboration.md)
+- [界面样式](visual-style.md)
+- [部署与升级](deployment.md)
+- [备份与更新](backups-updates.md)

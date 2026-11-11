@@ -1,0 +1,47 @@
+name: 4.0 自动验收
+on:
+  push:
+    branches: [master, v4]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: xingxu
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: xingxu_v4_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U xingxu -d xingxu_v4_test_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-17
+      - run: echo '/usr/lib/postgresql/17/bin' >> $GITHUB_PATH
+      - run: pip install -r backend/requirements-dev.txt
+      - run: python -m pytest tests -q
+        working-directory: backend
+      - run: python -m pytest tests -q
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg2://xingxu:test-only-password@127.0.0.1:5432/xingxu_v4_test_ci
+      - run: docker compose --env-file .env.example -f docker/docker-compose.yml config -q
+  frontend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm test && npm run build
+        working-directory: frontend

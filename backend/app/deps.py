@@ -1,100 +1,68 @@
-"""Auth dependencies for FastAPI."""
-
+"""Two roles, revocable sessions and explicit route permissions."""
 from datetime import timedelta
-from app.time_utils import utcnow
-from typing import Optional
-
+from functools import wraps
 import jwt
-from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-
-from app.config import (
-    AUTH_SIGNING_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS,
-    COOKIE_ACCESS_NAME,
-)
+from app import config
 from app.db import get_db
-from app.models import User
+from app.models import User, now
 
-security = HTTPBearer(auto_error=False)
+def permission(level):
+    if level not in ('public','authenticated','admin'): raise ValueError(level)
+    def decorator(fn):
+        fn.permission = level
+        return fn
+    return decorator
 
-TOKEN_EXCEPTION = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="未登录或登录已过期",
-    headers={"WWW-Authenticate": "Bearer"},
-)
+def validate_route_permissions(app):
+    from fastapi.routing import APIRoute
+    def routes(container):
+        for route in container.routes:
+            nested=getattr(route,'original_router',None)
+            if nested is not None:yield from routes(nested)
+            else:yield route
+    for route in routes(app):
+        if isinstance(route, APIRoute) and route.path.startswith('/api') and route.methods & {'POST','PUT','PATCH','DELETE'}:
+            if getattr(route.endpoint,'permission',None) not in ('public','authenticated','admin'):
+                raise RuntimeError(f'接口缺少权限声明: {route.path}')
 
+def create_token(user, refresh=False, **_):
+    expire = now() + (timedelta(days=config.REFRESH_TOKEN_EXPIRE_DAYS) if refresh else timedelta(minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES))
+    return jwt.encode({'sub':user.id,'tv':user.token_version,'type':'refresh' if refresh else 'access','exp':expire}, config.AUTH_SIGNING_KEY, algorithm=config.ALGORITHM)
 
-def create_token(user: User, refresh: bool = False, *, mfa_verified: bool = False, verified_version: int | None = None) -> str:
-    """Create JWT access or refresh token."""
-    if refresh:
-        expire = utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-        token_type = "refresh"  # nosec B105
-    else:
-        expire = utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-        token_type = "access"  # nosec B105
-    payload = {
-        "sub": user.id,
-        "username": user.username,
-        "role": user.role,
-        "type": token_type,
-        "tv": (user.token_version or 0) if verified_version is None else verified_version,
-        "mfa": mfa_verified,  # 只有完成当前二次验证后才能置为 True
-        "exp": expire,
-    }
-    return jwt.encode(payload, AUTH_SIGNING_KEY, algorithm=ALGORITHM)
-
-
-def get_current_user(
-    request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    db: Session = Depends(get_db),
-) -> User:
-    """Dependency: current authenticated user.
-
-    双通道：优先 Bearer 头（API 客户端/旧会话）；无 Bearer 时读取 HttpOnly
-    Cookie `agvpm_access`（浏览器会话）。两者都缺失 → 401。
-    """
-    token = credentials.credentials if credentials is not None else request.cookies.get(COOKIE_ACCESS_NAME)
-    if not token:
-        raise TOKEN_EXCEPTION
+def decode_token(token, db, token_type='access'):
     try:
-        payload = jwt.decode(token, AUTH_SIGNING_KEY, algorithms=[ALGORITHM])
-        if payload.get("type") != "access":
-            raise TOKEN_EXCEPTION
-        user_id = payload.get("sub")
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期，请重新登录")
-    except jwt.PyJWTError:
-        raise TOKEN_EXCEPTION
+        payload=jwt.decode(token,config.AUTH_SIGNING_KEY,algorithms=[config.ALGORITHM])
+        if payload.get('type') != token_type: raise ValueError()
+        user=db.get(User,payload.get('sub'))
+        if not user or not user.is_active or user.deleted_at or user.token_version != payload.get('tv'): raise ValueError()
+        user._session_version=payload.get('tv')
+        return user
+    except (jwt.PyJWTError,ValueError,TypeError):
+        raise HTTPException(401,'未登录或登录已过期') from None
 
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        raise TOKEN_EXCEPTION
-    expected_account=request.headers.get('X-AGV-Expected-Account')
-    if expected_account and expected_account!=user.id:
-        raise HTTPException(status_code=401,detail='登录账号已变化；原视图操作未执行，请重新核验账号')
-    # 令牌版本校验：改密/重置密码后旧 token 一律失效
-    if payload.get("tv", 0) != (user.token_version or 0):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期，请重新登录")
-    from app.services.two_factor import session_allowed
-    if not session_allowed(user, payload):
-        raise HTTPException(status_code=401, detail="此账号需要完成二次验证，请重新登录")
-    # Every authenticated route checks the action it declares for this account.
-    from app.services.system_permissions import permission_for_request, has_permission, PERMISSIONS
-    required = permission_for_request(request)
-    for capability in ([required] if isinstance(required, str) else required or []):
-        if not has_permission(user, capability):
-            raise HTTPException(status_code=403, detail=f"没有权限：{PERMISSIONS[capability]['name']}")
+def get_current_user(request: Request, db: Session=Depends(get_db)):
+    header=request.headers.get('authorization','')
+    token=header[7:] if header.lower().startswith('bearer ') else request.cookies.get(config.COOKIE_ACCESS_NAME)
+    if not token: raise HTTPException(401,'请先登录')
+    user=decode_token(token,db)
+    level=getattr(request.scope.get('endpoint'),'permission','authenticated')
+    if level=='admin' and user.role!='admin': raise HTTPException(403,'仅管理员可以执行此操作')
     return user
 
-
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅系统管理员可以执行此操作")
+def require_admin(user=Depends(get_current_user)):
+    if user.role!='admin': raise HTTPException(403,'仅管理员可以执行此操作')
     return user
 
+require_pm = get_current_user
 
-def require_pm(user: User = Depends(get_current_user)) -> User:
-    """Any signed-in employee; the route's declared action is checked at authentication."""
-    return user
+def recheck_user(db, actor):
+    expected=getattr(actor,'_session_version',actor.token_version)
+    # SQL SELECT bypasses the ORM identity map. A row lock keeps revocation and
+    # business mutation ordered within this transaction on PostgreSQL.
+    row=db.execute(select(User.is_active,User.token_version,User.deleted_at).where(User.id==actor.id).with_for_update()).first()
+    if not row or not row.is_active or row.deleted_at or row.token_version!=expected:
+        raise HTTPException(401,'账号已停用或登录已失效，请重新登录')
+    return actor

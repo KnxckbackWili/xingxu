@@ -73,6 +73,24 @@ if "python" in args and "-" in args:
     if action == "stage" and case == "stage_failure": sys.exit(19)
     options = [mapped(value) for value in args[args.index("-") + 1:]]
     options += ["--data-dir", str(root / "data")]
+    # Production now takes a PostgreSQL snapshot and storage inventory before
+    # pg_dump. This harness must fake that connection as well as the dump tool;
+    # no scenario is allowed to open the host's PostgreSQL instance.
+    if action == "create" and not scenario.startswith("sqlite_"):
+        source = """import sys, types
+class FakeCursor:
+    def __enter__(self): return self
+    def __exit__(self,*args): pass
+    def execute(self,sql,*args): self.sql=sql
+    def fetchone(self): return ('fixture-snapshot',) if 'pg_export_snapshot' in self.sql else None
+    def fetchall(self): return []
+    def close(self): pass
+class FakeConnection:
+    def set_session(self,**kwargs): pass
+    def cursor(self): return FakeCursor()
+    def close(self): pass
+sys.modules['psycopg2']=types.SimpleNamespace(connect=lambda *args,**kwargs:FakeConnection())
+""" + source
     child = subprocess.run([sys.executable, "-c", source, *options])
     if not child.returncode and action == "stage": event("stage_request_complete")
     if not child.returncode and action == "apply": event("restore_apply_complete")

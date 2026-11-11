@@ -4,8 +4,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        APP_VERSION: ${APP_VERSION:-3.8.0}
-    image: ${AGV_IMAGE:-agv-pm:3.8.0}
+        APP_VERSION: ${APP_VERSION:-4.0.0}
+    image: ${AGV_IMAGE:-agv-pm:4.0.0}
     container_name: agv-pm
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-8000}:8000"
@@ -14,8 +14,6 @@ services:
       # 留空时后端会在 data/secret.key 生成并持久化随机密钥。
       - SECRET_KEY=${SECRET_KEY:-}
       - AUTH_SIGNING_KEY=${AUTH_SIGNING_KEY:-}
-      # 生产默认只创建 admin；本地演示可在 .env 中设为 1。
-      - SEED_DEMO_USERS=${SEED_DEMO_USERS:-0}
       - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-}
       - DATA_DIR=/app/data
       - NO_PROXY=*
@@ -29,12 +27,9 @@ services:
       - COOKIE_SECURE=${COOKIE_SECURE:-0}
       - COOKIE_SAMESITE=${COOKIE_SAMESITE:-lax}
       - MAX_BACKUP_UPLOAD_MB=${MAX_BACKUP_UPLOAD_MB:-2048}
-      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-0}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-200}
       - MAX_BACKUP_EXPANDED_MB=${MAX_BACKUP_EXPANDED_MB:-8192}
       - SCHEDULER_ENABLED=1
-      - REPORT_WEEKLY_TIME=${REPORT_WEEKLY_TIME:-20:00}
-      - FIELD_BACKFILL_DAYS=${FIELD_BACKFILL_DAYS:-}
-      # 问题按性质使用经过小时阈值，每分钟扫描并去重；普通未设小时则兼容天数。
       # O2 unhealthy 自愈看门狗调参（默认值见 app/services/healthwatch.py）。
       - HEALTH_CHECK_URL=${HEALTH_CHECK_URL:-http://127.0.0.1:8000/health}
       - HEALTH_CHECK_INTERVAL=${HEALTH_CHECK_INTERVAL:-15}

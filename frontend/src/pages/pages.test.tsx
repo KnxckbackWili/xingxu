@@ -1,0 +1,243 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Home from "./Home";
+import ProjectPage from "./Project";
+import History from "./History";
+import Settings from "./Settings";
+import { Templates, VehicleTypes } from "./Templates";
+import { api, patch, post } from "../api/client";
+import { useSnapshot } from "../sync/useSnapshot";
+vi.mock("../api/client", async () => {
+  const original = await vi.importActual<any>("../api/client");
+  return {
+    ...original,
+    api: vi.fn(),
+    patch: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    remove: vi.fn(),
+  };
+});
+vi.mock("../sync/useSnapshot", () => ({ useSnapshot: vi.fn() }));
+const refresh = vi.fn().mockResolvedValue(undefined);
+const user = {
+  id: "u",
+  username: "admin",
+  display_name: "管理员",
+  role: "admin" as const,
+};
+const snapshot = {
+  project: {
+    id: "p",
+    name: "测试项目",
+    customer: "测试客户",
+    contract_no: "HT-1",
+    is_closed: false,
+  },
+  rev: 1,
+  steps: [{ id: "s", name: "到货" }],
+  vehicles: [{ id: "v", vehicle_no: "AGV-01", model: "叉车" }],
+  marks: [],
+  vehicle_records: [],
+  work: [{ id: "w", stage: "准备", name: "现场确认", done: false, note: "" }],
+  issues: [
+    {
+      id: "i",
+      description: "现场问题",
+      is_closed: false,
+      created_by_name: "员工",
+    },
+  ],
+  documents: [{ id: "d", name: "验收单" }],
+  items: [{ id: "m", name: "工具", arrived: false, quantity: 1 }],
+  files: [],
+  users: [],
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api).mockResolvedValue([]);
+  vi.mocked(patch).mockResolvedValue({});
+  vi.mocked(post).mockResolvedValue({});
+  vi.mocked(useSnapshot).mockReturnValue({
+    data: snapshot,
+    refresh,
+    loading: false,
+    error: "",
+    setData: vi.fn(),
+  } as any);
+});
+const project = (tab: string) =>
+  render(
+    <MemoryRouter initialEntries={[`/projects/p/${tab}`]}>
+      <Routes>
+        <Route
+          path="/projects/:id/:tab"
+          element={<ProjectPage user={user} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+describe("主要页面", () => {
+  it("阶段改名一次原子提交，不逐项改写", async () => {
+    project("work");
+    fireEvent.click(screen.getByRole("button", {name:"编辑阶段名称"}));
+    const input = screen.getByRole("textbox", {name:"阶段名称"});
+    fireEvent.change(input,{target:{value:"实施准备"}});
+    fireEvent.keyDown(input,{key:"Enter"});
+    await waitFor(()=>expect(post).toHaveBeenCalledWith("/projects/p/work-stages/rename",{from:"准备",to:"实施准备"}));
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("首页缺口数字链接直接带筛选，展开车辆具体缺口", () => {
+    vi.mocked(useSnapshot).mockReturnValue({
+      data: {
+        rev: 1,
+        projects: [
+          {
+            ...snapshot.project,
+            gaps: { vehicles: 1, work: 0, issues: 0, documents: 0, items: 0 },
+            totals: { vehicles: 1 },
+            details: {
+              vehicles: [{ id: "v", label: "AGV-01", missing: ["到货"] }],
+              work: [],
+              issues: [],
+              documents: [],
+              items: [],
+            },
+          },
+        ],
+      },
+      refresh,
+      loading: false,
+      error: "",
+    } as any);
+    render(
+      <MemoryRouter>
+        <Home />
+      </MemoryRouter>,
+    );
+    expect(
+      screen
+        .getAllByRole("link")
+        .some(
+          (a) => a.getAttribute("href") === "/projects/p/vehicles?pending=1",
+        ),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /测试项目/ }));
+    expect(screen.getByText("AGV-01 · 到货")).toBeInTheDocument();
+  });
+  it("车辆页显示环节并可新增车辆", async () => {
+    project("vehicles");
+    const input = screen.getByPlaceholderText("输入车辆编号，按回车新增一台车");
+    fireEvent.change(input, { target: { value: "AGV-02" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/projects/p/vehicles",
+        expect.objectContaining({ vehicle_no: "AGV-02" }),
+      ),
+    );
+    expect(
+      screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
+    ).toBeGreaterThan(0);
+  });
+  it("工作页按阶段显示并一键完成", async () => {
+    project("work");
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "完成 现场确认" })[0],
+    );
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/projects/p/work/w", {
+        done: { from: false, to: true },
+      }),
+    );
+  });
+  it("问题页输入回车直接上报", async () => {
+    project("issues");
+    const input =
+      screen.getByPlaceholderText("遇到什么问题？写一句话，回车上报");
+    fireEvent.change(input, { target: { value: "新问题" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/projects/p/issues",
+        expect.objectContaining({ description: "新问题" }),
+      ),
+    );
+  });
+  it("资料分为要求和其他文件，缺件提示清楚", () => {
+    project("documents");
+    expect(screen.getByText("没交")).toBeInTheDocument();
+    expect(screen.getByText("其他文件")).toBeInTheDocument();
+    expect(screen.getByText("验收单")).toBeInTheDocument();
+  });
+  it("物品页直接标为已到", async () => {
+    project("items");
+    fireEvent.click(screen.getAllByRole("button", { name: "工具 已到" })[0]);
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/projects/p/items/m", {
+        arrived: { from: false, to: true },
+      }),
+    );
+  });
+  it("模板和车型库读取真实API", async () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <Templates />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/templates"));
+    unmount();
+    render(<VehicleTypes />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/vehicle-types"));
+  });
+  it("历史仅为后端允许恢复的记录显示恢复入口", async () => {
+    vi.mocked(api).mockImplementation(async (path) =>
+      path.startsWith("/history")
+        ? {
+            items: [
+              {
+                seq: 1,
+                id: "a",
+                action: "delete",
+                row_label: "已恢复",
+                can_restore: false,
+              },
+              {
+                seq: 2,
+                id: "b",
+                action: "delete",
+                row_label: "可恢复",
+                can_restore: true,
+                kind: "work",
+                project_id: "p",
+                row_id: "w",
+              },
+            ],
+          }
+        : { projects: [] },
+    );
+    render(
+      <MemoryRouter>
+        <History />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /恢.*复/ })).toHaveLength(1),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /恢.*复/ }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/projects/p/work/w/restore"),
+    );
+  });
+  it("设置默认读取管理员账号列表", async () => {
+    render(<Settings />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/users"));
+    expect(
+      screen.getByRole("button", { name: /新建账号/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "备份" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/system/backups"));
+  });
+});

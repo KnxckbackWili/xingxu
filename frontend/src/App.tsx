@@ -1,201 +1,400 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { Spin, Button, Result } from 'antd'
-import { useAuth } from './stores/auth'
-import { isAuthed } from './api/client'
-import { canAccessNav } from './constants/nav'
-import { SYSTEM_PERMISSION_REFRESH_EVENT } from './constants/systemPermissions'
-import { installAccessibilityPatches } from './utils/a11y'
-import WorkDetailHost from './components/WorkDetailHost'
-import LoginPage from './pages/LoginPage'
-import ForbiddenPage from './pages/ForbiddenPage'
-import NotFoundPage from './pages/NotFoundPage'
-
-const AppLayout = lazy(() => import('./layouts/AppLayout'))
-const SettingsPage = lazy(() => import('./pages/pm/SettingsPage'))
-const ProjectListPage = lazy(() => import('./pages/pm/ProjectListPage'))
-const ProjectLayout = lazy(() => import('./pages/pm/project/ProjectLayout'))
-const InventoryOverviewPage = lazy(() => import('./pages/pm/InventoryOverviewPage'))
-const TemplateEditorPage = lazy(() => import('./pages/pm/TemplateEditorPage'))
-const TemplateLibraryPage = lazy(() => import('./pages/pm/TemplateLibraryPage'))
-const DashboardPage = lazy(() => import('./pages/pm/DashboardPage'))
-const UsersPage = lazy(() => import('./pages/pm/UsersPage'))
-const SystemBackupPanel = lazy(() => import('./pages/pm/SystemBackupPanel'))
-const StorageSettingsPage = lazy(() => import('./pages/pm/StorageSettingsPage'))
-const SystemUpdatesPage = lazy(() => import('./pages/pm/SystemUpdatesPage'))
-const ProjectRecycleBinPage = lazy(() => import('./pages/pm/ProjectRecycleBinPage'))
-const MessagesPage = lazy(() => import('./pages/MessagesPage'))
-const NotificationChannelsPage = lazy(() => import('./pages/pm/NotificationChannelsPage'))
-const VehicleTypesPage = lazy(() => import('./pages/pm/VehicleTypesPage'))
-const HolidayCalendarsPage = lazy(() => import('./pages/pm/HolidayCalendarsPage'))
-const WeekPage = lazy(() => import('./pages/worker/WeekPage'))
-function WeekRoute() {
-  const location = useLocation()
-  return <WeekPage projectId={new URLSearchParams(location.search).get('project_id') || ''} />
-}
-
-const WorkerIssuesPage = lazy(() => import('./pages/worker/WorkerIssuesPage'))
-const MyPage = lazy(() => import('./pages/worker/MyPage'))
-function WorkerProjectRedirect() {
-  const location = useLocation()
-  return <Navigate to={location.pathname.replace(/^\/worker\/projects/, '/pm/projects')} replace />
-}
-const FeedbackPage = lazy(() => import('./pages/FeedbackPage'))
-
-
-
-function PageLoader() {
+import { useEffect, useState } from "react";
+import {
+  BrowserRouter,
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import {
+  Alert,
+  Button,
+  ConfigProvider,
+  Dropdown,
+  Form,
+  Input,
+  Modal,
+  theme as antdTheme,
+  message,
+} from "antd";
+import zhCN from "antd/locale/zh_CN";
+import {
+  HomeOutlined,
+  AppstoreOutlined,
+  CarOutlined,
+  HistoryOutlined,
+  SettingOutlined,
+  LogoutOutlined,
+  LockOutlined,
+  MoonOutlined,
+  SunOutlined,
+  MenuOutlined,
+  CloseOutlined,
+  ArrowRightOutlined,
+} from "@ant-design/icons";
+import { api, post, put } from "./api/client";
+import type { User } from "./api/types";
+import Person from "./components/Person";
+import Home from "./pages/Home";
+import ProjectPage from "./pages/Project";
+import { Templates, TemplateEditor, VehicleTypes } from "./pages/Templates";
+import History from "./pages/History";
+import Settings from "./pages/Settings";
+import { Loading } from "./components/Shared";
+export default function App() {
+  const [user, setUser] = useState<User>(),
+    [checking, setChecking] = useState(true),
+    [dark, setDark] = useState(localStorage.getItem("xingxu-theme") === "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("xingxu-theme", dark ? "dark" : "light");
+  }, [dark]);
+  useEffect(() => {
+    void api("/auth/me")
+      .then(setUser)
+      .catch(() => {})
+      .finally(() => setChecking(false));
+    const expired = () => {
+      setUser(undefined);
+      message.warning("登录已失效，请重新登录");
+    };
+    window.addEventListener("session-expired", expired);
+    return () => window.removeEventListener("session-expired", expired);
+  }, []);
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 100 }}>
-      <Spin size="large" />
-    </div>
-  )
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: {
+          colorPrimary: dark ? "#8fb4ff" : "#2563eb",
+          borderRadius: 10,
+          fontFamily:
+            'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+          controlHeight: 38,
+        },
+      }}
+    >
+      <BrowserRouter>
+        {checking ? (
+          <Loading />
+        ) : user ? (
+          <Shell
+            user={user}
+            dark={dark}
+            setDark={setDark}
+            onLogout={() => setUser(undefined)}
+          />
+        ) : (
+          <Login onLogin={setUser} />
+        )}
+      </BrowserRouter>
+    </ConfigProvider>
+  );
 }
-
-function load(element: ReactNode) {
-  return <Suspense fallback={<PageLoader />}>{element}</Suspense>
-}
-
-function Spinner() {
+function Login({ onLogin }: { onLogin: (u: User) => void }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 100 }}>
-      <Spin size="large" />
-    </div>
-  )
-}
-
-function ProtectedRoute({ children, allow, navKey }: { children: React.ReactNode; allow?: string[]; navKey?: string }) {
-  const { user, loading, meError, fetchMe, logout } = useAuth()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const loginTarget = `/login?${new URLSearchParams({ next: location.pathname + location.search + location.hash })}`
-  const authed = isAuthed()
-  // 有会话（HttpOnly Cookie 标记）但用户信息还没加载完 → 等 fetchMe 完成
-  if (loading || (authed && !user && !meError)) {
-    return <Spinner />
-  }
-  // HYPE-99：会话标记还在但 /auth/me 返回 403/5xx/网络错误时，禁止永久转圈——
-  // 给明确的重试 / 返回登录路径。
-  if (authed && !user && meError) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
-        <Result
-          status="warning"
-          title="无法验证登录状态"
-          subTitle="服务器校验会话失败或网络异常。请重试；若持续失败，请重新登录。"
-          extra={[
-            <Button key="retry" type="primary" onClick={() => { void fetchMe() }}>
-              重试
-            </Button>,
+    <div className="login-page">
+      <section className="login-intro">
+        <div className="brand">
+          <span className="brand-symbol">序</span>
+          <strong>
+            行序<span>XINGXU</span>
+          </strong>
+        </div>
+        <div>
+          <p className="eyebrow">为现场协作而生</p>
+          <h1>
+            把项目记清楚，
+            <br />
+            让工作有条理。
+          </h1>
+          <p>
+            车辆、工作、问题、资料和物品。
+            <br />
+            需要关心的事情，一起记录，一眼看清。
+          </p>
+          <div className="login-checklist">
+            {[
+              "每一台车，都有进度",
+              "每一项工作，都有记录",
+              "每一次修改，都有来源",
+            ].map((s) => (
+              <span key={s}>
+                <span className="tiny-check">✓</span>
+                {s}
+              </span>
+            ))}
+          </div>
+        </div>
+        <small>行序 4.0 · 项目工作台</small>
+      </section>
+      <section className="login-panel">
+        <div className="login-form">
+          <span className="eyebrow">欢迎回来</span>
+          <h2>登录行序</h2>
+          <p className="muted">使用你的团队账号，继续今天的工作。</p>
+          <Form
+            layout="vertical"
+            onFinish={async (values) => {
+              setBusy(true);
+              setError("");
+              try {
+                const r = await post("/auth/login", values);
+                onLogin(r.user || r);
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Form.Item
+              name="username"
+              label="用户名"
+              rules={[{ required: true, message: "请输入用户名" }]}
+            >
+              <Input
+                autoFocus
+                autoComplete="username"
+                placeholder="输入用户名"
+                size="large"
+              />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="密码"
+              rules={[{ required: true, message: "请输入密码" }]}
+            >
+              <Input.Password
+                autoComplete="current-password"
+                placeholder="输入密码"
+                size="large"
+              />
+            </Form.Item>
+            {error && <Alert type="error" showIcon message={error} />}
             <Button
-              key="login"
-              onClick={() => {
-                logout()
-                navigate(loginTarget, { replace: true })
+              type="primary"
+              htmlType="submit"
+              block
+              size="large"
+              loading={busy}
+            >
+              登录 <ArrowRightOutlined />
+            </Button>
+          </Form>
+          <p className="login-help">需要账号或忘记密码？请联系系统管理员。</p>
+        </div>
+      </section>
+    </div>
+  );
+}
+function Shell({
+  user,
+  dark,
+  setDark,
+  onLogout,
+}: {
+  user: User;
+  dark: boolean;
+  setDark: (v: boolean) => void;
+  onLogout: () => void;
+}) {
+  const [menu, setMenu] = useState(false),
+    [online, setOnline] = useState(navigator.onLine),
+    [passwordOpen, setPasswordOpen] = useState(false);
+  const [form] = Form.useForm();
+  const location = useLocation();
+  useEffect(() => setMenu(false), [location.pathname]);
+  useEffect(() => {
+    const check = () => setOnline(navigator.onLine);
+    window.addEventListener("online", check);
+    window.addEventListener("offline", check);
+    return () => {
+      window.removeEventListener("online", check);
+      window.removeEventListener("offline", check);
+    };
+  }, []);
+  const logout = async () => {
+    await post("/auth/logout");
+    onLogout();
+  };
+  const nav = [
+    { path: "/", title: "项目总览", icon: <HomeOutlined /> },
+    { path: "/templates", title: "模板", icon: <AppstoreOutlined /> },
+    { path: "/vehicle-types", title: "车型库", icon: <CarOutlined /> },
+    { path: "/history", title: "操作记录", icon: <HistoryOutlined /> },
+    ...(user.role === "admin"
+      ? [{ path: "/settings", title: "设置", icon: <SettingOutlined /> }]
+      : []),
+  ];
+  return (
+    <div className="app-shell">
+      {menu && (
+        <button
+          className="menu-backdrop"
+          aria-label="关闭菜单"
+          onClick={() => setMenu(false)}
+        />
+      )}
+      <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
+        <NavLink to="/" className="brand">
+          <span className="brand-symbol">序</span>
+          <strong>
+            行序<span>项目工作台</span>
+          </strong>
+        </NavLink>
+        <div className="nav-caption">工作空间</div>
+        <nav>
+          {nav.map((n) => (
+            <NavLink
+              key={n.path}
+              to={n.path}
+              end={n.path === "/"}
+              className={({ isActive }) =>
+                isActive ? "nav-item active" : "nav-item"
+              }
+            >
+              {n.icon}
+              <span>{n.title}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <span className="status-dot" />
+          让项目，有序向前。<small>VERSION 4.0</small>
+        </div>
+      </aside>
+      <div className="main-shell">
+        <header className="app-header">
+          <div className="header-left">
+            <Button
+              className="mobile-menu-button"
+              type="text"
+              icon={menu ? <CloseOutlined /> : <MenuOutlined />}
+              onClick={() => setMenu(!menu)}
+              aria-label="导航菜单"
+            />
+            <span className="header-product">
+              行序 <span>/</span>{" "}
+              {nav.find((n) =>
+                n.path === "/"
+                  ? location.pathname === "/"
+                  : location.pathname.startsWith(n.path),
+              )?.title || "项目工作区"}
+            </span>
+          </div>
+          <div className="header-right">
+            <span className="connection-status">
+              <span className={online ? "sync-dot" : "offline-dot"} />
+              {online ? "已连接" : "网络断开"}
+            </span>
+            <Button
+              type="text"
+              aria-label={dark ? "切换浅色" : "切换深色"}
+              icon={dark ? <SunOutlined /> : <MoonOutlined />}
+              onClick={() => setDark(!dark)}
+            />
+            <Dropdown
+              menu={{
+                items: [
+                  {
+                    key: "password",
+                    icon: <LockOutlined />,
+                    label: "修改我的密码",
+                  },
+                  {
+                    key: "logout",
+                    icon: <LogoutOutlined />,
+                    label: "退出登录",
+                  },
+                ],
+                onClick: ({ key }) =>
+                  key === "password"
+                    ? setPasswordOpen(true)
+                    : void logout().catch((e) => message.error(e.message)),
               }}
             >
-              返回登录
-            </Button>,
-          ]}
-        />
+              <button className="account-menu">
+                <Person name={user.display_name} />
+                <span className="role-label">
+                  {user.role === "admin" ? "管理员" : "员工"}
+                </span>
+              </button>
+            </Dropdown>
+          </div>
+        </header>
+        {!online && (
+          <Alert
+            className="offline-alert"
+            banner
+            type="warning"
+            message="没有网络，暂时不能保存。已填内容会保留，恢复网络后请点重试保存。"
+          />
+        )}
+        <main className="main-content">
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route
+              path="/projects/:id/:tab?"
+              element={<ProjectPage user={user} />}
+            />
+            <Route path="/templates" element={<Templates />} />
+            <Route path="/templates/:id" element={<TemplateEditor />} />
+            <Route path="/vehicle-types" element={<VehicleTypes />} />
+            <Route path="/history" element={<History />} />
+            <Route
+              path="/settings"
+              element={
+                user.role === "admin" ? (
+                  <Settings />
+                ) : (
+                  <Navigate to="/" replace />
+                )
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
       </div>
-    )
-  }
-  if (!authed || !user) {
-    return <Navigate to={loginTarget} replace />
-  }
-  // 角色守卫：菜单隐藏不是边界，URL 直达也要拦——渲染 403 页而非静默重定向
-  if ((allow && !allow.includes(user.role)) || (navKey && !canAccessNav(navKey, user))) {
-    return <ForbiddenPage />
-  }
-  return <>{children}</>
-}
-
-export default function App() {
-  const { user, fetchMe, refreshPermissions } = useAuth()
-  const location = useLocation()
-
-  useEffect(() => {
-    // HYPE-56：登录页不做会话校验。旧 token/cookie 残留时，登录页触发 fetchMe 必然 401，
-    // 进而 refresh→失败→重定向，把登录页自身写进 next 造成路由级死循环。
-    // 登录页是公开页，无需 fetchMe，由用户登录动作换取新会话。
-    if (isAuthed() && !user && location.pathname !== '/login') {
-      fetchMe()
-    }
-  }, [user, fetchMe, location.pathname])
-
-  useEffect(() => {
-    if (!user || typeof refreshPermissions !== 'function') return
-    const refresh = () => { if (document.visibilityState !== 'hidden') void refreshPermissions() }
-    window.addEventListener('focus', refresh)
-    window.addEventListener(SYSTEM_PERMISSION_REFRESH_EVENT, refresh)
-    document.addEventListener('visibilitychange', refresh)
-    const timer = window.setInterval(refresh, 60_000)
-    return () => {
-      window.removeEventListener('focus', refresh)
-      window.removeEventListener(SYSTEM_PERMISSION_REFRESH_EVENT, refresh)
-      document.removeEventListener('visibilitychange', refresh)
-      window.clearInterval(timer)
-    }
-  }, [user?.id, refreshPermissions, location.pathname])
-
-  // 全站可访问性兜底（T019）：Select/Checkbox/滚动容器/Progress 的可访问名称与焦点语义
-  useEffect(() => installAccessibilityPatches(), [])
-
-  return (
-    <div className="page-fade">
-      <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route
-        path="/pm"
-        element={
-          <ProtectedRoute>
-            {load(<AppLayout />)}
-          </ProtectedRoute>
-        }
+      <Modal
+        title="修改我的密码"
+        open={passwordOpen}
+        onCancel={() => setPasswordOpen(false)}
+        okText="修改密码"
+        onOk={async () => {
+          try {
+            const v = await form.validateFields();
+            await put("/auth/password", v);
+            setPasswordOpen(false);
+            form.resetFields();
+            onLogout();
+            message.success("密码已修改，请重新登录");
+          } catch (e) {
+            if (e instanceof Error) message.error(e.message);
+          }
+        }}
       >
-        <Route index element={<Navigate to={canAccessNav('/pm/dashboard', user) ? '/pm/dashboard' : canAccessNav('/pm/projects', user) ? '/pm/projects' : '/pm/messages'} replace />} />
-        <Route path="projects" element={<ProtectedRoute navKey="/pm/projects">{load(<ProjectListPage />)}</ProtectedRoute>} />
-        <Route path="inventory" element={<ProtectedRoute navKey="/pm/inventory">{load(<InventoryOverviewPage />)}</ProtectedRoute>} />
-        <Route path="dashboard" element={<ProtectedRoute navKey="/pm/dashboard">{load(<DashboardPage />)}</ProtectedRoute>} />
-        <Route path="projects/:projectId" element={<ProtectedRoute navKey="/pm/projects">{load(<ProjectLayout />)}</ProtectedRoute>} />
-        <Route path="projects/:projectId/:tab" element={<ProtectedRoute navKey="/pm/projects">{load(<ProjectLayout />)}</ProtectedRoute>} />
-        <Route path="templates" element={<ProtectedRoute navKey="/pm/templates">{load(<TemplateLibraryPage />)}</ProtectedRoute>} />
-        <Route path="templates/:templateId" element={<ProtectedRoute navKey="/pm/templates">{load(<TemplateEditorPage />)}</ProtectedRoute>} />
-        <Route path="messages" element={<ProtectedRoute navKey="/pm/messages">{load(<MessagesPage />)}</ProtectedRoute>} />
-        <Route path="project-recycle-bin" element={<ProtectedRoute navKey="/pm/project-recycle-bin">{load(<ProjectRecycleBinPage />)}</ProtectedRoute>} />
-        <Route path="storage" element={<ProtectedRoute navKey="/pm/storage">{load(<StorageSettingsPage />)}</ProtectedRoute>} />
-        <Route path="backups" element={<ProtectedRoute navKey="/pm/backups">{load(<SystemBackupPanel />)}</ProtectedRoute>} />
-        <Route path="system-updates" element={<ProtectedRoute allow={['admin']} navKey="/pm/system-updates">{load(<SystemUpdatesPage />)}</ProtectedRoute>} />
-        <Route path="users" element={<ProtectedRoute navKey="/pm/users">{load(<UsersPage />)}</ProtectedRoute>} />
-        <Route path="notification-channels" element={<ProtectedRoute navKey="/pm/notification-channels">{load(<NotificationChannelsPage />)}</ProtectedRoute>} />
-        <Route path="holidays" element={<ProtectedRoute navKey="/pm/holidays">{load(<HolidayCalendarsPage />)}</ProtectedRoute>} />
-        <Route path="vehicle-types" element={<ProtectedRoute navKey="/pm/vehicle-types">{load(<VehicleTypesPage />)}</ProtectedRoute>} />
-        <Route path="feedback" element={<ProtectedRoute navKey="/pm/feedback">{load(<FeedbackPage />)}</ProtectedRoute>} />
-        <Route path="settings" element={load(<SettingsPage />)} />
-      </Route>
-      <Route
-        path="/worker"
-        element={
-          <ProtectedRoute>
-            {load(<AppLayout />)}
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<Navigate to="/worker/week" replace />} />
-        <Route path="week" element={<ProtectedRoute navKey="/worker/week">{load(<WeekRoute />)}</ProtectedRoute>} />
-        <Route path="issues" element={<ProtectedRoute navKey="/worker/issues">{load(<WorkerIssuesPage />)}</ProtectedRoute>} />
-        {/* 两端已合并：项目统一在项目页查看 */}
-        <Route path="projects" element={<WorkerProjectRedirect />} />
-        <Route path="projects/:projectId" element={<WorkerProjectRedirect />} />
-        <Route path="my" element={load(<MyPage />)} />
-        <Route path="messages" element={<ProtectedRoute navKey="/worker/messages">{load(<MessagesPage />)}</ProtectedRoute>} />
-        <Route path="feedback" element={<ProtectedRoute navKey="/worker/feedback">{load(<FeedbackPage />)}</ProtectedRoute>} />
-      </Route>
-      <Route path="/" element={<Navigate to="/login" replace />} />
-      <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-      <WorkDetailHost />
+        <Form form={form} layout="vertical">
+          <Form.Item
+            name="old_password"
+            label="当前密码"
+            rules={[{ required: true }]}
+          >
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            name="new_password"
+            label="新密码"
+            rules={[{ required: true }, { min: 8, message: "至少 8 个字符" }]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
-  )
+  );
 }

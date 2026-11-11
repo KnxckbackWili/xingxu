@@ -20,7 +20,7 @@ case "$VERSION" in
 esac
 
 expect frontend/package-lock.json "\"version\": \"$VERSION\""
-expect frontend/src/pages/LoginPage.tsx "行序 · 项目工作台 · {APP_VERSION}"
+
 expect backend/app/config.py "APP_VERSION = os.getenv(\"APP_VERSION\", \"$VERSION\")"
 expect docker/Dockerfile "ARG APP_VERSION=$VERSION"
 expect docker/docker-compose.yml "APP_VERSION: \${APP_VERSION:-$VERSION}"
@@ -30,18 +30,14 @@ expect .env.example "AGV_IMAGE=agv-pm:$VERSION"
 
 git diff --check
 bash -n docker/scripts/*.sh
-docker compose --env-file .env.example -f docker/docker-compose.yml config --quiet
+if docker compose version >/dev/null 2>&1; then
+  docker compose --env-file .env.example -f docker/docker-compose.yml config --quiet
+else
+  docker-compose --env-file .env.example -f docker/docker-compose.yml config --quiet
+fi
 
 if [ "${FAST:-0}" != "1" ]; then
   (cd frontend && npm run build)
-  grep -Fq 'agvpm-pages' frontend/dist/sw.js || {
-    echo "Service worker must use the network-first navigation cache." >&2
-    exit 1
-  }
-  if grep -Fq 'NavigationRoute' frontend/dist/sw.js; then
-    echo "Service worker must not restore cache-first SPA navigation." >&2
-    exit 1
-  fi
   if [ "${SKIP_AUDIT:-0}" != "1" ]; then
     (cd frontend && npm audit --audit-level=high --registry=https://registry.npmjs.org)
   fi

@@ -150,3 +150,61 @@ class StaticAssetCompressionMiddleware:
             await self.compressed_app(scope, receive, send)
         else:
             await self.app(scope, receive, send)
+
+
+class UploadBodyLimitMiddleware:
+    """Bound the multipart stream before FastAPI spools an entire upload.
+
+    The endpoint enforces the exact file-byte limit. This transport limit adds
+    only 64 KiB for multipart headers and metadata, and works without a length.
+    MultiPartException lets Starlette close any temporary files already opened.
+    """
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        import re
+        from app import config
+        from starlette.formparsers import MultiPartException
+        from starlette.responses import JSONResponse
+        if (scope['type'] != 'http' or scope.get('method') != 'POST'
+                or not re.fullmatch(r'/api/projects/[^/]+/files', scope.get('path', ''))):
+            return await self.app(scope, receive, send)
+        limit = config.MAX_UPLOAD_MB * 1024 * 1024 + 64 * 1024
+        detail = f'上传内容超过单个文件 {config.MAX_UPLOAD_MB} MB 的限制'
+        declared = Headers(scope=scope).get('content-length')
+        if declared is not None:
+            try:
+                length = int(declared)
+                if length < 0: raise ValueError()
+            except ValueError:
+                return await JSONResponse({'detail': '上传长度无效'}, status_code=400)(scope, receive, send)
+            if length > limit:
+                return await JSONResponse({'detail': detail}, status_code=413)(scope, receive, send)
+        consumed = 0
+        exceeded = False
+        started = False
+
+        async def bounded_receive():
+            nonlocal consumed, exceeded
+            message = await receive()
+            if message['type'] == 'http.request':
+                consumed += len(message.get('body', b''))
+                if consumed > limit:
+                    exceeded = True
+                    raise MultiPartException(detail)
+            return message
+
+        async def bounded_send(message):
+            nonlocal started
+            if message['type'] == 'http.response.start':
+                started = True
+                if exceeded: message = {**message, 'status': 413}
+            await send(message)
+
+        try:
+            await self.app(scope, bounded_receive, bounded_send)
+        except MultiPartException:
+            if not exceeded: raise
+            if not started:
+                await JSONResponse({'detail': detail}, status_code=413)(scope, receive, send)

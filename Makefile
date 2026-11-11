@@ -18,7 +18,7 @@
 COMPOSE_FILE ?= docker/docker-compose.multica.yml
 APP_PORT ?= 8002
 BACKUP ?=
-# 备份轮转（docs/deployment.md:246）：日备保留 / 月备保留 / pre-restore 快照保留，均可配置。
+# 备份轮转（docs/deployment.md）：日备保留 / 月备保留 / pre-restore 快照保留，均可配置。
 BACKUP_KEEP_DAILY ?= 30
 BACKUP_KEEP_MONTHLY ?= 12
 BACKUP_KEEP_PRE_RESTORE ?= 20
