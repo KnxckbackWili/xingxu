@@ -1,0 +1,218 @@
+"""Site item receipts, loans and destinations with an append-only stock ledger."""
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.orm import Session
+
+from app.config import TIMEZONE
+from app.db import get_db
+from app.deps import get_current_user, permission, recheck_user
+from app.models import Item, ItemMovement, User
+from app.records import add_log, client_id, commit, project_or_404, serialize, touch_project
+from app.services.excel_io import workbook_bytes
+from app.time_utils import today_in, utcnow
+from app.routers.excel import xlsx_response
+
+router = APIRouter(prefix='/api', tags=['现场物品流转'])
+MOVEMENT_LABELS = {'receive': '入库', 'borrow': '借出', 'return': '归还', 'issue': '领用',
+                   'transfer': '转移', 'consume': '消耗', 'return_owner': '退还', 'adjust': '盘点调整'}
+LIMIT = Decimal('1000000000')
+EPSILON = Decimal('0.000000001')
+
+
+class MovementBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False, str_strip_whitespace=True)
+    id: str | None = None
+    movement_type: Literal['receive', 'borrow', 'return', 'issue', 'transfer', 'consume', 'return_owner', 'adjust']
+    quantity: float = Field(default=0, ge=0, le=1_000_000_000)
+    quantity_after: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    loan_id: str | None = None
+    from_location: str = Field(default='', max_length=200)
+    to_location: str = Field(default='', max_length=200)
+    handler: str = Field(default='', max_length=200)
+    occurred_on: date | None = None
+    note: str = Field(default='', max_length=10000)
+
+    @field_validator('quantity', 'quantity_after', mode='before')
+    @classmethod
+    def numeric_quantity(cls, value):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            raise ValueError('数量必须是数值')
+        return value
+
+
+def _decimal(value):
+    return Decimal(str(value or 0))
+
+
+def _item(db, project_id, item_id):
+    item = db.get(Item, item_id, populate_existing=True)
+    if not item or item.project_id != project_id or item.deleted_at:
+        raise HTTPException(404, '物品不存在或已删除')
+    return item
+
+
+def movement_snapshot(db, project_id, item_ids=None):
+    """Use the same project snapshot revision for stock, outstanding loans and history."""
+    query = db.query(ItemMovement).join(Item, Item.id == ItemMovement.item_id).filter(
+        ItemMovement.project_id == project_id, Item.deleted_at.is_(None))
+    if item_ids is not None:
+        query = query.filter(ItemMovement.item_id.in_(item_ids))
+    rows = query.order_by(ItemMovement.created_at.desc(), ItemMovement.id.desc()).all()
+    returned = {}
+    for row in rows:
+        if row.movement_type == 'return' and row.loan_id:
+            returned[row.loan_id] = returned.get(row.loan_id, Decimal(0)) + _decimal(row.quantity)
+    result = []
+    for row in rows:
+        data = serialize(row)
+        if row.movement_type == 'borrow':
+            amount = returned.get(row.id, Decimal(0))
+            data.update(returned_quantity=float(amount), outstanding_quantity=max(0.0, float(_decimal(row.quantity) - amount)))
+        result.append(data)
+    return result
+
+
+@router.get('/projects/{project_id}/items/{item_id}/movements')
+@permission('authenticated')
+def list_movements(project_id: str, item_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    project_or_404(db, project_id)
+    _item(db, project_id, item_id)
+    rows = movement_snapshot(db, project_id, [item_id])
+    names = {person.id: person.display_name for person in db.query(User).all()}
+    for row in rows:
+        row['created_by_name'] = names.get(row['created_by'], '历史成员')
+    return rows
+
+
+def _same_retry(prior, body):
+    if prior.movement_type != body.movement_type or prior.loan_id != body.loan_id:
+        return False
+    if body.movement_type == 'adjust':
+        if prior.balance_after != body.quantity_after:
+            return False
+    elif prior.quantity != body.quantity:
+        return False
+    for field in ('from_location', 'to_location', 'handler', 'note'):
+        # Blank locations/handler are filled from stock or the referenced loan.
+        supplied = getattr(body, field)
+        if field in body.model_fields_set and (supplied or field == 'note') and getattr(prior, field) != supplied:
+            return False
+    return not body.occurred_on or prior.occurred_on == body.occurred_on.isoformat()
+
+
+@router.post('/projects/{project_id}/items/{item_id}/movements', status_code=201)
+@permission('authenticated')
+def create_movement(project_id: str, item_id: str, body: MovementBody,
+                    db: Session = Depends(get_db), user=Depends(get_current_user)):
+    project = project_or_404(db, project_id, lock=True)
+    recheck_user(db, user)
+    item = _item(db, project_id, item_id)
+    identifier = client_id(body.id)
+    if body.loan_id:
+        body.loan_id = client_id(body.loan_id)
+    prior = db.get(ItemMovement, identifier)
+    if prior:
+        if prior.project_id != project_id or prior.item_id != item_id or not _same_retry(prior, body):
+            raise HTTPException(409, '这个流水编号已有其他内容，请刷新后核对原记录')
+        return {'item': serialize(item), 'movement': serialize(prior), 'accepted': False, 'rev': project.rev}
+    kind = body.movement_type
+    quantity = _decimal(body.quantity)
+    before, borrowed = _decimal(item.stock_quantity), _decimal(item.borrowed_quantity)
+    after, borrowed_after = before, borrowed
+    source, destination, handler = body.from_location, body.to_location, body.handler
+    if kind != 'adjust' and quantity <= 0:
+        raise HTTPException(422, '流转数量必须大于零')
+    if kind != 'adjust' and body.quantity_after is not None:
+        raise HTTPException(422, '只有盘点调整可以填写调整后库存')
+    if kind != 'return' and body.loan_id:
+        raise HTTPException(422, '只有归还可以关联借出记录')
+    if kind in {'borrow', 'issue', 'return_owner'} and (not handler or not destination):
+        raise HTTPException(422, '请填写借用或领用人，以及物品去向')
+    if kind == 'return':
+        if not body.loan_id:
+            raise HTTPException(422, '请先选择要归还的借出记录')
+        loan = db.get(ItemMovement, body.loan_id)
+        if not loan or loan.item_id != item_id or loan.project_id != project_id or loan.movement_type != 'borrow':
+            raise HTTPException(422, '关联的借出记录不存在或不属于此物品')
+        returns = db.query(ItemMovement.quantity).filter_by(loan_id=loan.id, movement_type='return').all()
+        outstanding = _decimal(loan.quantity) - sum((_decimal(row.quantity) for row in returns), Decimal(0))
+        if quantity > outstanding + EPSILON:
+            raise HTTPException(422, f'这笔借出尚有 {float(outstanding):g}{item.unit} 未归还')
+        source = source or loan.to_location
+        handler = handler or loan.handler
+        borrowed_after = max(Decimal(0), borrowed - quantity)
+    if kind in {'receive', 'return'}:
+        destination = destination or item.location
+        if before > 0 and item.location and destination != item.location:
+            raise HTTPException(422, '剩余库存与入库地点不同，请先登记全部转移或另建一条物品')
+        after = before + quantity
+    elif kind in {'borrow', 'issue', 'consume', 'return_owner'}:
+        if quantity > before + EPSILON:
+            raise HTTPException(422, f'现场库存仅有 {float(before):g}{item.unit}，请核对数量')
+        source = source or item.location
+        after = max(Decimal(0), before - quantity)
+        if kind == 'borrow':
+            borrowed_after = borrowed + quantity
+    elif kind == 'transfer':
+        if not destination:
+            raise HTTPException(422, '请填写转移后的现场位置')
+        if abs(quantity - before) > EPSILON:
+            raise HTTPException(422, '位置转移需填写全部现场库存；部分转移请另建物品台账')
+        source = source or item.location
+    elif kind == 'adjust':
+        if body.quantity_after is None or not body.note:
+            raise HTTPException(422, '盘点调整须填写调整后库存和调整原因')
+        after = _decimal(body.quantity_after)
+        quantity = abs(after - before)
+        destination = destination or item.location
+        source = source or item.location
+    if after > LIMIT or borrowed_after > LIMIT:
+        raise HTTPException(422, '流转后数量超过允许上限')
+    # A partial withdrawal describes the departing goods, not the remaining stock.
+    if kind in {'transfer', 'adjust'} or (kind in {'receive', 'return'} and before == 0):
+        if destination:
+            item.location = destination
+        if handler and kind != 'return':
+            item.custodian = handler
+    item.stock_quantity, item.borrowed_quantity = float(after), float(borrowed_after)
+    item.updated_at = utcnow()
+    movement = ItemMovement(id=identifier, project_id=project_id, item_id=item_id, created_by=user.id,
+                            movement_type=kind, quantity=float(quantity), balance_after=float(after),
+                            borrowed_after=float(borrowed_after), loan_id=body.loan_id,
+                            from_location=source, to_location=destination, handler=handler,
+                            occurred_on=(body.occurred_on or today_in(TIMEZONE)).isoformat(), note=body.note)
+    db.add(movement)
+    log = add_log(db, user, project_id, 'item-movements', movement, 'create',
+                 new={'item_id': item_id, 'movement_type': kind, 'quantity': float(quantity),
+                      'balance_after': float(after), 'borrowed_after': float(borrowed_after),
+                      'from_location': source, 'to_location': destination, 'handler': handler,
+                      'loan_id': body.loan_id, 'occurred_on': movement.occurred_on, 'note': body.note})
+    log.row_label = item.name
+    touch_project(db, project)
+    commit(db)
+    return {'item': serialize(item), 'movement': serialize(movement), 'accepted': True, 'rev': project.rev}
+
+
+@router.get('/projects/{project_id}/item-movements/export.xlsx')
+@permission('authenticated')
+def export_movements(project_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    project = project_or_404(db, project_id)
+    items = {item.id: item for item in db.query(Item).filter_by(project_id=project_id, deleted_at=None)}
+    names = {person.id: person.display_name for person in db.query(User).all()}
+    rows = movement_snapshot(db, project_id, list(items))
+    for row in rows:
+        item = items[row['item_id']]
+        row.update(item_name=item.name, item_code=item.item_code, unit=item.unit,
+                   movement_label=MOVEMENT_LABELS[row['movement_type']],
+                   operator_name=names.get(row['created_by'], '历史成员'))
+    columns = [('item_name', '物品名称'), ('item_code', '物品编号'), ('movement_label', '流转类型'),
+               ('occurred_on', '发生日期'), ('quantity', '数量'), ('unit', '单位'),
+               ('balance_after', '现场库存'), ('borrowed_after', '借出未还'),
+               ('from_location', '来源'), ('to_location', '去向'), ('handler', '经手 / 借用人'),
+               ('outstanding_quantity', '本笔未还数量'), ('loan_id', '关联借出编号'),
+               ('note', '备注'), ('operator_name', '登记人'), ('created_at', '登记时间'), ('id', '流水编号')]
+    return xlsx_response(workbook_bytes([('物品流转记录', columns, rows)]), f'{project.name}-物品流转记录.xlsx')

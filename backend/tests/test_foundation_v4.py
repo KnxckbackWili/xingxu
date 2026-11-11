@@ -69,7 +69,7 @@ def test_permissions_scan_detects_nested_missing_declaration():
     with pytest.raises(RuntimeError,match='unprotected'):validate_route_permissions(bad)
 
 def test_exactly_sixteen_tables_model_matches_baseline():
-    assert len(Base.metadata.tables)==16
+    assert len(Base.metadata.tables)==17
     assert set(inspect(engine).get_table_names())==set(Base.metadata.tables)|{'alembic_version'}
     from alembic.migration import MigrationContext
     from alembic.autogenerate import compare_metadata

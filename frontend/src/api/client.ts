@@ -77,5 +77,15 @@ export const patch = (path: string, body: any) =>
 export const put = (path: string, body: any) =>
   api(path, { method: "PUT", body: JSON.stringify(body) });
 export const remove = (path: string) => api(path, { method: "DELETE" });
-export const download = (path: string) =>
-  window.open(`/api${path}`, "_blank", "noopener");
+export const download = (path: string) => {
+  if (new URL(path, window.location.origin).searchParams.get("preview") === "1") {
+    window.open(`/api${path}`, "_blank", "noopener");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = `/api${path}`;
+  link.download = "";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+};

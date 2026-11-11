@@ -1938,7 +1938,7 @@ tr:hover td {
     font-size: 11px;
   }
   .ant-drawer-content-wrapper {
-    max-width: 100vw;
+    max-width: 100%;
   }
   .ant-drawer .ant-drawer-body {
     padding: 18px 16px;

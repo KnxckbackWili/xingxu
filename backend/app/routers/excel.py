@@ -31,7 +31,10 @@ def export_rows(db, pid, kind):
     if kind == "vehicle-records":
         rows = db.query(VehicleRecord).filter(VehicleRecord.vehicle_id.in_(lookup), VehicleRecord.deleted_at.is_(None)).order_by(VehicleRecord.created_at).all()
     else:
-        rows = db.query(MODELS[kind]).filter_by(project_id=pid, deleted_at=None).all()
+        query = db.query(MODELS[kind]).filter_by(project_id=pid, deleted_at=None)
+        if kind == "documents":
+            query = query.filter(((Document.vehicle_id.is_(None)) & (Document.scope != 'vehicle')) | Document.vehicle_id.in_(lookup))
+        rows = query.all()
     data = [serialize(row) for row in rows]
     for row in data:
         if kind in {"vehicle-records", "issues"}:
@@ -202,6 +205,9 @@ async def import_project(pid: str, kind: str, preview: bool = True, add_models: 
                 add_log(db, user, pid, record_kind, row, "update", field, old, value)
         db.add(row)
         db.flush()
+        if action == "create" and record_kind == "vehicles":
+            from app.services.template_tree import sync_vehicle_documents
+            sync_vehicle_documents(db, project, row, user)
         if action == "create":
             add_log(db, user, pid, record_kind, row, "import", new=serialize(row))
     if add_models:

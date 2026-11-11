@@ -4,7 +4,7 @@ from pathlib import Path
 import fcntl,json,os,tempfile
 from sqlalchemy import select,delete
 from app import config
-from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,File,Template,TemplateRow,VehicleType,now
+from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,ItemMovement,File,Template,TemplateRow,VehicleType,now
 
 def _store_journal(path,values):
     fd,name=tempfile.mkstemp(prefix='.cleanup-',dir=config.DATA_DIR)
@@ -32,7 +32,8 @@ def _cleanup_locked(db,at):
     if journal.is_symlink():raise ValueError('清理日志路径不安全')
     pending=set(json.loads(journal.read_text()) if journal.exists() else [])
     project_ids=list(db.scalars(select(Project.id).where(Project.deleted_at<cutoff)))
-    document_ids=list(db.scalars(select(Document.id).where(Document.deleted_at<cutoff)))
+    vehicle_ids=list(db.scalars(select(Vehicle.id).where(Vehicle.deleted_at<cutoff)))
+    document_ids=list(db.scalars(select(Document.id).where((Document.deleted_at<cutoff)|(Document.vehicle_id.in_(vehicle_ids)))))
     issue_ids=list(db.scalars(select(Issue.id).where(Issue.deleted_at<cutoff)))
     doomed=db.scalars(select(File).where((File.deleted_at<cutoff)|(File.project_id.in_(project_ids))|((File.owner_kind=='document')&File.owner_id.in_(document_ids))|((File.owner_kind=='issue')&File.owner_id.in_(issue_ids)))).all()
     for f in doomed:
@@ -41,7 +42,8 @@ def _cleanup_locked(db,at):
     # database row is gone; a rolled-back deletion therefore never loses bytes.
     _store_journal(journal,pending)
     db.flush()
-    for cls in (VehicleRecord,VehicleMark,Issue,WorkItem,Document,Item,Vehicle,ProjectStep,TemplateRow,Template,VehicleType,Project):
+    db.execute(delete(Document).where(Document.id.in_(document_ids)))
+    for cls in (VehicleRecord,VehicleMark,Issue,WorkItem,Document,ItemMovement,Item,Vehicle,ProjectStep,TemplateRow,Template,VehicleType,Project):
         db.execute(delete(cls).where(cls.deleted_at<cutoff))
     db.commit()
     remaining=set();removed=0

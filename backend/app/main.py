@@ -46,7 +46,7 @@ async def security(request:Request,call_next):
     return response
 
 # Routers use the complete /api prefix, including the retained system services.
-for name in ('auth','users','system','system_updates','trash','excel','templates','files','business'):
+for name in ('auth','users','system','system_updates','trash','excel','templates','files','inventory','business'):
     module=import_module('app.routers.'+name)
     app.include_router(module.router)
 @app.get('/health')

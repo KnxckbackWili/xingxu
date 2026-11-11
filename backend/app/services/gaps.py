@@ -15,7 +15,7 @@ def calculate_gaps(snapshot):
             details['issues'].append({'id': row['id'], 'label': row['description']})
     submitted = {file['owner_id'] for file in snapshot['files'] if file['owner_kind'] == 'document'}
     for row in snapshot['documents']:
-        if row['id'] not in submitted:
+        if row.get('required', True) and row['id'] not in submitted:
             details['documents'].append({'id': row['id'], 'label': row['name']})
     for row in snapshot['items']:
         if not row['arrived']:

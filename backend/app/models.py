@@ -1,4 +1,4 @@
-"""行序 4.0：16 张表。业务对象软删除，审计只追加。"""
+"""行序 4.0：项目执行、章节模板与现场物品。业务对象软删除，审计只追加。"""
 from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import Column, String, Text, Integer, Boolean, Float, DateTime, ForeignKey, UniqueConstraint, Index, JSON
@@ -33,10 +33,15 @@ class Project(Record, Base):
     note = Column(Text, nullable=False, default='')
     is_closed = Column(Boolean, nullable=False, default=False)
     rev = Column(Integer, nullable=False, default=1)
+    vehicle_document_rules = Column(JSON, nullable=False, default=list)
 class ProjectStep(Record, Base):
     __tablename__ = 'project_steps'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     name = Column(String(200), nullable=False)
+    chapter = Column(String(500), nullable=False, default='')
+    number = Column(String(50), nullable=False, default='')
+    note = Column(Text, nullable=False, default='')
+    checks = Column(JSON, nullable=False, default=list)
     sort_order = Column(Integer, nullable=False, default=0)
 class Vehicle(Record, Base):
     __tablename__ = 'vehicles'
@@ -67,6 +72,9 @@ class WorkItem(Record, Base):
     __tablename__ = 'work_items'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     stage = Column(String(200), nullable=False, default='准备工作')
+    chapter = Column(String(500), nullable=False, default='')
+    number = Column(String(50), nullable=False, default='')
+    checks = Column(JSON, nullable=False, default=list)
     name = Column(String(500), nullable=False)
     note = Column(Text, nullable=False, default='')
     done = Column(Boolean, nullable=False, default=False)
@@ -86,20 +94,55 @@ class Document(Record, Base):
     __tablename__ = 'documents'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     name = Column(String(500), nullable=False)
+    chapter = Column(String(500), nullable=False, default='')
+    number = Column(String(50), nullable=False, default='')
+    code = Column(String(100), nullable=False, default='')
+    template_no = Column(String(100), nullable=False, default='')
+    rule_key = Column(String(100), nullable=False, default='')
+    required = Column(Boolean, nullable=False, default=True)
+    scope = Column(String(20), nullable=False, default='project')
+    vehicle_id = Column(String(36), ForeignKey('vehicles.id', ondelete='SET NULL'), nullable=True, index=True)
+    work_id = Column(String(36), ForeignKey('work_items.id', ondelete='SET NULL'), nullable=True, index=True)
+    step_id = Column(String(36), ForeignKey('project_steps.id', ondelete='SET NULL'), nullable=True, index=True)
     note = Column(Text, nullable=False, default='')
     sort_order = Column(Integer, nullable=False, default=0)
 class Item(Record, Base):
     __tablename__ = 'items'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     name = Column(String(500), nullable=False)
+    chapter = Column(String(500), nullable=False, default='')
+    number = Column(String(50), nullable=False, default='')
     spec = Column(String(500), nullable=False, default='')
     quantity = Column(Float, nullable=False, default=1)
+    stock_quantity = Column(Float, nullable=False, default=0)
+    borrowed_quantity = Column(Float, nullable=False, default=0)
+    item_code = Column(String(200), nullable=False, default='')
+    category = Column(String(50), nullable=False, default='other')
+    ownership = Column(String(50), nullable=False, default='company')
+    serial_no = Column(String(200), nullable=False, default='')
+    location = Column(String(200), nullable=False, default='')
+    custodian = Column(String(200), nullable=False, default='')
     unit = Column(String(50), nullable=False, default='件')
     arrived = Column(Boolean, nullable=False, default=False)
     arrived_by = Column(String(36), nullable=True)
     arrived_at = Column(DateTime, nullable=True)
     note = Column(Text, nullable=False, default='')
     sort_order = Column(Integer, nullable=False, default=0)
+class ItemMovement(Record, Base):
+    """Append-only site stock ledger; returns reference a specific loan."""
+    __tablename__ = 'item_movements'
+    project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    item_id = Column(String(36), ForeignKey('items.id', ondelete='CASCADE'), nullable=False, index=True)
+    movement_type = Column(String(30), nullable=False)
+    quantity = Column(Float, nullable=False)
+    balance_after = Column(Float, nullable=False)
+    borrowed_after = Column(Float, nullable=False)
+    loan_id = Column(String(36), ForeignKey('item_movements.id', ondelete='CASCADE'), nullable=True, index=True)
+    from_location = Column(String(200), nullable=False, default='')
+    to_location = Column(String(200), nullable=False, default='')
+    handler = Column(String(200), nullable=False, default='')
+    occurred_on = Column(String(50), nullable=False)
+    note = Column(Text, nullable=False, default='')
 class File(Record, Base):
     __tablename__ = 'files'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -118,9 +161,15 @@ class Template(Record, Base):
 class TemplateRow(Record, Base):
     __tablename__ = 'template_rows'
     template_id = Column(String(36), ForeignKey('templates.id', ondelete='CASCADE'), nullable=False, index=True)
+    parent_id = Column(String(36), ForeignKey('template_rows.id', ondelete='CASCADE'), nullable=True, index=True)
     kind = Column(String(20), nullable=False)
     stage = Column(String(200), nullable=False, default='')
     name = Column(String(500), nullable=False)
+    note = Column(Text, nullable=False, default='')
+    optional = Column(Boolean, nullable=False, default=False)
+    per_vehicle = Column(Boolean, nullable=False, default=False)
+    checks = Column(JSON, nullable=False, default=list)
+    files = Column(JSON, nullable=False, default=list)
     spec = Column(String(500), nullable=False, default='')
     quantity = Column(Float, nullable=False, default=1)
     unit = Column(String(50), nullable=False, default='件')

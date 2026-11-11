@@ -1,0 +1,216 @@
+"""模板章节树、统一事项校验及独立项目副本。"""
+from collections import defaultdict
+from copy import deepcopy
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from app.models import TemplateRow, WorkItem, ProjectStep, Document, Item, Vehicle
+from app.records import serialize
+
+ROW_KINDS = {'chapter': '章节', 'work': '工作', 'document': '资料', 'step': '车辆环节', 'item': '物品'}
+NESTED_FIELDS = {'checks', 'files'}
+
+
+def validate_entries(field, value):
+    if not isinstance(value, list) or len(value) > (200 if field == 'checks' else 100):
+        raise HTTPException(422, '检查点最多 200 条，关联资料最多 100 份')
+    permitted = ({'id', 'name', 'description', 'required', 'safety'} if field == 'checks'
+                 else {'id', 'code', 'name', 'template_no', 'required', 'scope', 'note'})
+    defaults = ({'description': '', 'required': True, 'safety': False} if field == 'checks'
+                else {'code': '', 'template_no': '', 'required': True, 'scope': 'project', 'note': ''})
+    result, ids = [], set()
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) - permitted:
+            raise HTTPException(422, '检查点或关联资料包含未知栏目')
+        item = {**defaults, **entry}
+        item.setdefault('id', str(uuid4()))
+        if not isinstance(item['id'], str) or not 1 <= len(item['id']) <= 36 or item['id'] in ids:
+            raise HTTPException(422, '检查点或关联资料编号无效或重复')
+        ids.add(item['id'])
+        for key, content in item.items():
+            if key in {'required', 'safety'}:
+                if not isinstance(content, bool):
+                    raise HTTPException(422, '必需与安全项须为布尔值')
+            elif key != 'id':
+                limit = 10000 if key in {'description', 'note'} else 100 if key in {'code', 'template_no'} else 500
+                if not isinstance(content, str) or len(content) > limit:
+                    raise HTTPException(422, '检查点或关联资料文字超出长度限制')
+                item[key] = content.strip()
+        if not item.get('name'):
+            raise HTTPException(422, '检查点和关联资料名称不能为空')
+        if field == 'files' and item['scope'] not in {'project', 'vehicle'}:
+            raise HTTPException(422, '资料范围须为项目一份或每台车一份')
+        result.append(item)
+    return result
+
+
+def validate_shape(values):
+    kind = values.get('kind')
+    if (kind == 'step' or values.get('per_vehicle')) and len(values.get('name', '')) > 200:
+        raise HTTPException(422, '车辆环节名称最多 200 个字符')
+    if values.get('per_vehicle') and kind != 'work':
+        raise HTTPException(422, '只有工作项可以设置按每台车记录')
+    if values.get('checks') and kind not in {'work', 'step'}:
+        raise HTTPException(422, '只有工作和车辆环节可以设置检查点')
+    if kind == 'chapter' and (values.get('files') or values.get('optional')):
+        raise HTTPException(422, '请在章节内的事项上设置关联资料或可选项')
+
+
+def active_rows(db, template_id):
+    return db.query(TemplateRow).filter_by(template_id=template_id, deleted_at=None).order_by(
+        TemplateRow.sort_order, TemplateRow.created_at, TemplateRow.id).all()
+
+
+def row_values(row):
+    return {key: getattr(row, key) for key in ('id', 'parent_id', 'kind', 'name', 'stage', 'sort_order',
+                                             'optional', 'per_vehicle', 'checks', 'files')}
+
+
+def validate_tree(rows):
+    """Validate the complete proposed tree before a mutation is applied."""
+    by_id = {row['id']: row for row in rows}
+    for row in rows:
+        validate_shape(row)
+        parent_id, seen, depth = row.get('parent_id'), {row['id']}, 0
+        while parent_id:
+            parent = by_id.get(parent_id)
+            if parent is None or parent['kind'] != 'chapter':
+                raise HTTPException(422, '所属章节不存在、已删除或不属于此模板')
+            if parent_id in seen:
+                raise HTTPException(422, '章节不能移入自身或子章节')
+            seen.add(parent_id)
+            depth += 1
+            if depth > 8:
+                raise HTTPException(422, '章节最多支持 8 层嵌套')
+            parent_id = parent.get('parent_id')
+
+
+def validate_proposed(db, template_id, row_id, changes):
+    rows = [row_values(row) for row in active_rows(db, template_id)]
+    found = False
+    for row in rows:
+        if row['id'] == row_id:
+            row.update(changes)
+            found = True
+    if not found:
+        rows.append({'id': row_id, 'parent_id': None, 'kind': 'work', **changes})
+    validate_tree(rows)
+
+
+def numbered_rows(rows):
+    """A stable pre-order with computed numbers; model rows remain unchanged."""
+    children = defaultdict(list)
+    for row in rows:
+        children[row.parent_id].append(row)
+    for group in children.values():
+        group.sort(key=lambda row: (row.sort_order, row.created_at, row.id))
+    result = []
+
+    def visit(parent_id, prefix='', ancestors=(), inherited_stage=''):
+        for index, row in enumerate(children[parent_id], 1):
+            number = f'{prefix}.{index}' if prefix else str(index)
+            stage = row.stage or inherited_stage
+            result.append((row, number, ' / '.join(ancestors)[:500], stage))
+            if row.kind == 'chapter':
+                visit(row.id, number, (*ancestors, f'{number} {row.name}'), stage)
+
+    visit(None)
+    return result
+
+
+def serialized_rows(rows):
+    return [{**serialize(row), 'number': number, 'chapter': chapter}
+            for row, number, chapter, _ in numbered_rows(rows)]
+
+
+def descendant_ids(rows, root_id):
+    children = defaultdict(list)
+    for row in rows:
+        children[row.parent_id].append(row.id)
+    result, pending = set(), [root_id]
+    while pending:
+        row_id = pending.pop()
+        if row_id in result:
+            continue
+        result.add(row_id)
+        pending.extend(children[row_id])
+    return result
+
+
+def sync_vehicle_documents(db, project, vehicle, user):
+    """Apply the project's copied rules to a newly added vehicle, idempotently.
+
+    Tombstones count as existing copies so deleting a document is respected on retries.
+    Rules live in the project snapshot, independent of later template edits or deletion.
+    """
+    existing = {row.rule_key for row in db.query(Document).filter_by(
+        project_id=project.id, vehicle_id=vehicle.id).all()}
+    for rule in project.vehicle_document_rules or []:
+        if rule['rule_key'] in existing:
+            continue
+        values = deepcopy(rule)
+        for field, model in (('work_id', WorkItem), ('step_id', ProjectStep)):
+            if values.get(field) and db.get(model, values[field]) is None:
+                values[field] = None
+        values['name'] = f"{rule['name']} · {vehicle.vehicle_no}"[:500]
+        db.add(Document(id=str(uuid4()), project_id=project.id, created_by=user.id,
+                        vehicle_id=vehicle.id, scope='vehicle', **values))
+        existing.add(rule['rule_key'])
+    db.flush()
+
+
+def compile_template(db, template_id, project, user, optional_row_ids=None):
+    """Copy the template once; the caller owns the project/template locks and transaction.
+
+    Vehicles must already be flushed so per-vehicle documents can be copied for every vehicle.
+    Missing optional_row_ids includes all optional items; an explicit empty list excludes them.
+    """
+    rows = active_rows(db, template_id)
+    validate_tree([row_values(row) for row in rows])
+    optional_ids = {row.id for row in rows if row.optional}
+    if optional_row_ids is not None:
+        if (not isinstance(optional_row_ids, list) or not all(isinstance(rid, str) for rid in optional_row_ids)
+                or len(set(optional_row_ids)) != len(optional_row_ids) or set(optional_row_ids) - optional_ids):
+            raise HTTPException(422, '所选可选事项不属于当前模板，请重新读取模板')
+        selected = set(optional_row_ids)
+    else:
+        selected = optional_ids
+    vehicles = db.query(Vehicle).filter_by(project_id=project.id, deleted_at=None).order_by(
+        Vehicle.sort_order, Vehicle.created_at, Vehicle.id).all()
+    document_order, vehicle_rules = 0, []
+    for position, (source, number, chapter, stage) in enumerate(numbered_rows(rows)):
+        if source.kind == 'chapter' or (source.optional and source.id not in selected):
+            continue
+        common = {'id': str(uuid4()), 'project_id': project.id, 'created_by': user.id,
+                  'name': source.name, 'number': number, 'chapter': chapter, 'sort_order': position}
+        work_id = step_id = None
+        if source.kind == 'work' and not source.per_vehicle:
+            work = WorkItem(**common, stage=stage or '准备工作', note=source.note, checks=deepcopy(source.checks))
+            db.add(work)
+            work_id = work.id
+        elif source.kind == 'step' or (source.kind == 'work' and source.per_vehicle):
+            step = ProjectStep(**common, note=source.note, checks=deepcopy(source.checks))
+            db.add(step)
+            step_id = step.id
+        elif source.kind == 'item':
+            db.add(Item(**common, note=source.note, spec=source.spec, quantity=source.quantity, unit=source.unit))
+        db.flush()
+        files = deepcopy(source.files or [])
+        if source.kind == 'document' and not files:
+            files = [{'name': source.name, 'note': source.note, 'required': True, 'scope': 'project'}]
+        for file in files:
+            values = {'name': file['name'], 'number': number, 'chapter': chapter,
+                      'note': file.get('note', ''), 'code': file.get('code', ''),
+                      'template_no': file.get('template_no', ''), 'required': file.get('required', True),
+                      'work_id': work_id, 'step_id': step_id, 'sort_order': document_order}
+            if file.get('scope') == 'vehicle':
+                vehicle_rules.append({**values, 'rule_key': f"{source.id}:{file.get('id') or uuid4()}"})
+            else:
+                db.add(Document(id=str(uuid4()), project_id=project.id, created_by=user.id,
+                                scope='project', **values))
+            document_order += 1
+    project.vehicle_document_rules = vehicle_rules
+    for vehicle in vehicles:
+        sync_vehicle_documents(db, project, vehicle, user)
+    db.flush()

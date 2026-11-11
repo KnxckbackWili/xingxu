@@ -33,6 +33,9 @@ def _rows(db, model, project_id):
             Vehicle.project_id == project_id, Vehicle.deleted_at.is_(None))
     else:
         query = db.query(model).filter(model.project_id == project_id)
+    if model is Document:
+        active_vehicles = db.query(Vehicle.id).filter(Vehicle.project_id == project_id, Vehicle.deleted_at.is_(None))
+        query = query.filter(((Document.vehicle_id.is_(None)) & (Document.scope != 'vehicle')) | Document.vehicle_id.in_(active_vehicles))
     query = query.filter(model.deleted_at.is_(None))
     order = [model.sort_order, model.created_at, model.id] if hasattr(model, 'sort_order') else [model.created_at, model.id]
     return query.order_by(*order).all()
@@ -53,6 +56,8 @@ def project_snapshot(db, project):
                        if file.owner_kind == 'other'
                        or (file.owner_kind == 'document' and file.owner_id in document_ids)
                        or (file.owner_kind == 'issue' and file.owner_id in issue_ids)]
+    from app.routers.inventory import movement_snapshot
+    result['item_movements'] = movement_snapshot(db, project.id, {r['id'] for r in result['items']})
     result['users'] = [{'id': u.id, 'display_name': u.display_name} for u in db.query(User).all()]
     names = {person['id']: person['display_name'] for person in result['users']}
     for rows in result.values():
@@ -100,6 +105,9 @@ def create_project(payload: dict = Body(...), db: Session = Depends(get_db), use
             raise HTTPException(409, '该项目编号已删除，请从回收站恢复')
         return serialize(existing)
     template_id = values.pop('template_id', None)
+    optional_row_ids = values.pop('optional_row_ids', None)
+    if optional_row_ids is not None and not template_id:
+        raise HTTPException(422, '选择可选事项时必须指定模板')
     count = values.pop('vehicle_count', 0)
     if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 1000:
         raise HTTPException(422, '车辆台数应在 0 到 1000 之间')
@@ -117,21 +125,13 @@ def create_project(payload: dict = Body(...), db: Session = Depends(get_db), use
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, '项目编号已使用，请刷新后重试')
-    if template_id:
-        models = {'step': ProjectStep, 'work': WorkItem, 'document': Document, 'item': Item}
-        for source in db.query(TemplateRow).filter(TemplateRow.template_id == template.id, TemplateRow.deleted_at.is_(None)).order_by(TemplateRow.sort_order).all():
-            fields = {'name': source.name, 'sort_order': source.sort_order}
-            if source.kind == 'work':
-                fields['stage'] = source.stage or '准备工作'
-            if source.kind == 'item':
-                fields.update(spec=source.spec, quantity=source.quantity, unit=source.unit)
-            if source.kind not in models:
-                continue
-            row = models[source.kind](id=str(uuid4()), project_id=pid, created_by=user.id, **fields)
-            db.add(row)
     for index in range(count):
         db.add(Vehicle(id=str(uuid4()), project_id=pid, vehicle_no=f'AGV-{index + 1:03}',
                        sort_order=index, created_by=user.id))
+    db.flush()
+    if template_id:
+        from app.services.template_tree import compile_template
+        compile_template(db, template_id, project, user, optional_row_ids=optional_row_ids)
     add_log(db, user, pid, 'projects', project, 'create', new=values)
     commit(db)
     return serialize(project)
@@ -338,6 +338,14 @@ def create_record(project_id: str, kind: str, payload: dict = Body(...), db: Ses
             setattr(row, prefix + '_by', user.id)
             setattr(row, prefix + '_at', utcnow())
     db.add(row)
+    if kind == 'vehicles':
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, '车辆编号已使用，请核对后重试')
+        from app.services.template_tree import sync_vehicle_documents
+        sync_vehicle_documents(db, project, row, user)
     add_log(db, user, project_id, kind, row, 'create', new=values)
     touch_project(db, project)
     commit(db)

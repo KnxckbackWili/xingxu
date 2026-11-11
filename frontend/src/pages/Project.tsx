@@ -54,6 +54,8 @@ import {
   Toolbar,
 } from "../components/Shared";
 import Person from "../components/Person";
+import RequirementDetails from "../components/RequirementDetails";
+import SiteItems from "../components/SiteItems";
 export default function ProjectPage({ user }: { user: User }) {
   const { id = "", tab = "vehicles" } = useParams();
   const kind = (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
@@ -399,6 +401,10 @@ export default function ProjectPage({ user }: { user: User }) {
             </div>
           </>
         )}
+        {kind === "vehicles" && d.steps.length > 0 && <div className="requirement-links">
+          <span className="muted">环节要点与资料</span>
+          {d.steps.map(s => <RequirementDetails key={s.id} row={s} documents={d.documents.filter(doc => doc.step_id === s.id)} files={namedFiles} vehicles={d.vehicles} projectId={id} onRefresh={() => void refresh(true)} />)}
+        </div>}
         {kind === "work" && (
           <div className="work-groups">
             {stageNames.map((stage) => {
@@ -429,6 +435,7 @@ export default function ProjectPage({ user }: { user: User }) {
                     rows={rows.filter((r) => !only || !r.done)}
                     columns={[
                       { key: "name", title: "工作内容", wide: true },
+                      { key: "requirements", title: "检查与资料", render: (r) => <RequirementDetails compact row={r} documents={d.documents.filter(doc => doc.work_id === r.id)} files={namedFiles} vehicles={d.vehicles} projectId={id} onRefresh={() => void refresh(true)} /> },
                       { key: "note", title: "备注" },
                       {
                         key: "done_by",
@@ -589,7 +596,7 @@ export default function ProjectPage({ user }: { user: User }) {
               <span className="count-label">{d.documents.length}</span>
             </h3>
             {d.documents
-              .filter((r) => !only || !fileFor(r.id).length)
+              .filter((r) => !only || (r.required !== false && !fileFor(r.id).length))
               .map((r) => (
                 <article className="document-row" key={r.id}>
                   <div className="document-heading">
@@ -617,6 +624,14 @@ export default function ProjectPage({ user }: { user: User }) {
                       onClick={() => void del("documents", r)}
                     />
                   </div>
+                  <div className="document-context">
+                    {r.chapter && <span>{r.number} · {r.chapter}</span>}
+                    <Tag>{r.required === false ? "选交" : "必交"}</Tag>
+                    {r.step_id && <Tag>车辆环节：{d.steps.find(s => s.id === r.step_id)?.name || '原环节'}</Tag>}
+                    {r.work_id && <Tag>工作：{d.work.find(w => w.id === r.work_id)?.name || '原工作'}</Tag>}
+                    {r.code && <span>资料编号 {r.code}</span>}
+                    {r.template_no && <span>模板编号 {r.template_no}</span>}
+                  </div>
                   <EditableCell
                     label="资料备注"
                     value={r.note}
@@ -632,7 +647,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   />
                 </article>
               ))}
-            {only && d.documents.every((r) => fileFor(r.id).length > 0) && (
+            {only && d.documents.every((r) => r.required === false || fileFor(r.id).length > 0) && (
               <div className="inline-empty">所有资料都交齐了</div>
             )}
             <AddRow
@@ -653,43 +668,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </div>
           </div>
         )}
-        {kind === "items" && (
-          <EditableGrid
-            rows={d.items.filter((r) => !only || !r.arrived)}
-            columns={[
-              { key: "name", title: "物品名称", wide: true },
-              { key: "spec", title: "规格" },
-              { key: "quantity", title: "数量", type: "number" },
-              { key: "unit", title: "单位" },
-              {
-                key: "arrived",
-                title: "到了没",
-                render: (r) => (
-                  <div className="arrival-cell">
-                    <CheckButton
-                      checked={r.arrived}
-                      label={`${r.name} 已到`}
-                      by={r.arrived_by_name || personName(r.arrived_by)}
-                      date={r.arrived_at}
-                      onChange={(v) =>
-                        save("items", r, "arrived", r.arrived, v)
-                      }
-                    />
-                    <span className={r.arrived ? "success-text" : "muted"}>
-                      {r.arrived ? "已到" : "没到"}
-                    </span>
-                  </div>
-                ),
-              },
-              { key: "note", title: "备注" },
-            ]}
-            onSave={(r, k, f, t) => save("items", r, k, f, t)}
-            onDelete={(r) => void del("items", r)}
-            onAdd={(name, newId) => add("items", { name, quantity: 1, unit: "件" }, newId)}
-            addPlaceholder="输入物品名称，按回车添加"
-            empty={only ? "物品都到齐了" : "从下方添加需要的设备、工具和物料"}
-          />
-        )}
+        {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} onRefresh={() => refresh(true)} />}
       </section>
       <div className="page-footnote">
         <span className="sync-dot" />

@@ -33,6 +33,8 @@ export const labels: Record<string, string> = {
   project: "项目",
   templates: "模板",
   "vehicle-types": "车型",
+  "template-rows": "模板章节与事项",
+  "item-movements": "物品流转",
   files: "文件",
   users: "账号",
   name: "名称",
@@ -51,6 +53,20 @@ export const labels: Record<string, string> = {
   spec: "规格",
   unit: "单位",
   arrived: "已到",
+  stock_quantity: "现场库存",
+  borrowed_quantity: "借出未还",
+  location: "现场位置",
+  custodian: "保管人",
+  item_code: "物品编号",
+  serial_no: "序列号",
+  ownership: "归属",
+  parent_id: "所属章节",
+  optional: "可选事项",
+  per_vehicle: "每台车执行",
+  checks: "检查要点",
+  required: "必交",
+  code: "资料编号",
+  template_no: "模板编号",
   content: "变更内容",
   category: "分类",
   recorded_by_name: "记录人",
@@ -66,6 +82,7 @@ export interface Snapshot {
   issues: Row[];
   documents: Row[];
   items: Row[];
+  item_movements?: Row[];
   files: Row[];
   rev: number;
   users?: Row[];

@@ -7,7 +7,7 @@
 |`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`|用户名密码登录、续期、退出，无二次验证|
 |`GET /auth/me`、`PUT /auth/password`|当前账号与修改自己的密码|
 |`GET /overview`|全部项目的五类缺口和明细，支持ETag/304|
-|`POST /projects`|名称、合同号、客户、可选模板和初始台数|
+|`POST /projects`|名称、合同号、客户、可选模板和初始台数；optional_row_ids 可选择可选事项|
 |`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和管理员软删除|
 |`POST /projects/{id}/restore`|管理员恢复30天内的项目|
 |`POST /projects/{id}/{kind}`|客户端UUID加业务字段，新增一条记录|
@@ -15,7 +15,7 @@
 |`POST …/{rid}/restore`、`PUT …/{kind}/order`|30天内恢复、按UUID列表排序|
 |`PUT /projects/{id}/vehicles/{vid}/steps/{sid}`|`{done: true/false}`设定环节|
 |`PUT /projects/{id}/steps/{sid}/all`|整列设定环节|
-|`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板及四种清单|
+|`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板及统一章节树|
 |`POST /templates/{id}/copy`、`…/rows`|复制模板、编辑模板行|
 |`GET/POST /vehicle-types`、`PATCH/DELETE /vehicle-types/{id}`|车型名称、备注、启用状态|
 |`GET /history?project_id=&user_id=&before=`|倒序操作记录，每次最多100条|
@@ -47,4 +47,12 @@
 
 `POST /projects/{id}/import/lifecycle` 同样先预览后确认。以车辆编号匹配，已有车仅补充空栏目；以“车辆、分类、内容、记录时间”去重，重复的车辆记录跳过。输入的项目名称和合同号不修改当前项目。
 
-模板使用 `GET /templates/{id}/export.xlsx` 导出四张清单；`POST /templates/import?preview=1` 预览，`preview=0` 新建独立模板，可选表单 `name` 指定模板名。
+模板使用 `GET /templates/{id}/export.xlsx` 导出「章节内容」主表（含父编号、顺序、检查点和资料要求），导入保留层级并兼容原四张清单；`POST /templates/import?preview=1` 预览，`preview=0` 新建独立模板，可选表单 `name` 指定模板名。
+
+## 章节模板与物品流转
+
+模板行支持 `parent_id`、`kind=chapter/work/document/step/item`、`stage`、`name`、`note`、`optional`、`per_vehicle`、`checks`、`files` 及物品字段。`number` 为返回时计算的层级编号；同父行排序决定编号。检查点保存名称、说明、必需/安全；资料保存名称、编号、模板编号、必交、项目/每车范围和说明。数组修改同样使用 `from/to` 并进行冲突校验。
+
+`GET/POST /projects/{pid}/items/{item_id}/movements` 查看或登记物品流转。`movement_type` 为 receive/borrow/return/issue/transfer/consume/return_owner/adjust；普通流转填 `quantity`，盘点填 `quantity_after` 和原因。借出/领用/退还必须填写 `handler`、`to_location`；归还另填 `loan_id`。`occurred_on` 为发生日期，`from_location`、`note` 为来源与说明。客户端 UUID 保证重试去重，同编号不同内容被拒绝。
+
+项目快照增加 `item_movements`，借出流水含 `returned_quantity` 和 `outstanding_quantity`。`GET /projects/{pid}/item-movements/export.xlsx` 导出完整流转台账。库存不允许直接编辑，也不随需求数量或到货勾选变化；转移须覆盖全部现场库存，部分放到其他位置应另建台账。

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   Alert,
   Button,
+  Checkbox,
   Collapse,
   Form,
   Input,
@@ -40,6 +41,8 @@ export function ProjectCreate({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
+  const selectedTemplate = Form.useWatch("template_id", form);
+  const optionalRows: Row[] = (templates.find(t => t.id === selectedTemplate)?.rows || []).filter((r: Row) => r.optional);
   return (
     <>
       <Button
@@ -102,10 +105,14 @@ export function ProjectCreate({
           <Form.Item name="template_id" label="项目模板">
             <Select
               allowClear
-              placeholder="选择模板，带入四张清单"
+              placeholder="选择模板，按章节带入工作、车辆环节与资料"
               options={templates.map((t) => ({ label: t.name, value: t.id }))}
+              onChange={(tid) => form.setFieldValue("optional_row_ids", tid ? (templates.find(t => t.id === tid)?.rows || []).filter((r: Row) => r.optional).map((r: Row) => r.id) : undefined)}
             />
           </Form.Item>
+          {optionalRows.length > 0 && <Form.Item name="optional_row_ids" label="本项目需要的可选事项">
+            <Checkbox.Group className="template-option-list" options={optionalRows.map(r => ({ value: r.id, label: `${r.number || ''} ${r.name}` }))} />
+          </Form.Item>}
           <Form.Item name="vehicle_count" label="车辆台数">
             <InputNumber min={0} max={500} style={{ width: "100%" }} />
           </Form.Item>

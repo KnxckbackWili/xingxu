@@ -1,0 +1,14 @@
+.requirement-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.requirement-checks { padding-left: 22px; }
+.requirement-checks li { margin-bottom: 16px; line-height: 1.7; }
+.requirement-checks p { margin: 4px 0; color: var(--agv-text-secondary); }
+.requirement-document { padding: 18px 0; border-bottom: 1px solid var(--agv-border); }
+.requirement-doc-title { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
+.requirement-doc-title strong { overflow-wrap: anywhere; }
+.requirement-vehicle { width: 100%; margin: 8px 0; }
+.requirement-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--agv-border); }
+.requirement-links .ant-btn { height: auto; min-height: 44px; white-space: normal; text-align: left; }
+.document-context { margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--agv-text-secondary); }
+.template-option-list { display: flex; flex-direction: column; gap: 8px; }
+.template-option-list .ant-checkbox-wrapper { min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 600px) { .requirement-links { padding: 12px; } .requirement-details .ant-btn { min-height: 44px; } }

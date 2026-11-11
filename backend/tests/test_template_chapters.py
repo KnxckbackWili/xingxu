@@ -1,0 +1,291 @@
+"""章节、工作/资料/车辆统一编排的完整复制与并发契约。"""
+from io import BytesIO
+
+from openpyxl import load_workbook
+
+from app.services.excel_io import workbook_bytes
+from app.routers.templates import TREE_COLUMNS
+
+
+def checked(response, status=200):
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def template(client, name='章节模板'):
+    return checked(client.post('/api/templates', json={'name': name}))
+
+
+def add(client, tid, kind, name, **fields):
+    return checked(client.post(f'/api/templates/{tid}/rows', json={'kind': kind, 'name': name, **fields}))
+
+
+def update(client, tid, row, **fields):
+    return client.patch(f'/api/templates/{tid}/rows/{row["id"]}', json={
+        key: {'from': row[key], 'to': value} for key, value in fields.items()})
+
+
+def tree(client, tid):
+    return checked(client.get(f'/api/templates/{tid}'))['rows']
+
+
+def test_chapters_compile_work_vehicle_documents_and_item_as_independent_project(client):
+    tid = template(client)['id']
+    root = add(client, tid, 'chapter', '实施', stage='现场实施')
+    sub = add(client, tid, 'chapter', '到场准备', parent_id=root['id'])
+    check = {'name': '安全激光检查', 'description': '现场验证停车距离', 'required': True, 'safety': True}
+    normal = add(client, tid, 'work', '网络部署', parent_id=sub['id'], note='备份配置', checks=[check],
+                 files=[{'name': '网络拓扑图', 'code': 'NET-1', 'template_no': 'F-01', 'note': '现场签字'}])
+    vehicle = add(client, tid, 'work', '到场点检', parent_id=sub['id'], per_vehicle=True, checks=[check],
+                  files=[{'name': '车辆点检表', 'scope': 'vehicle', 'required': False}])
+    add(client, tid, 'item', '工具箱', parent_id=root['id'], quantity=0, spec='移动式', note='班组保管')
+    project = checked(client.post('/api/projects', json={'name': '联动项目', 'template_id': tid, 'vehicle_count': 2}), 201)
+    snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+    assert [row['name'] for row in snapshot['work']] == ['网络部署']
+    assert [row['name'] for row in snapshot['steps']] == ['到场点检']
+    work, step = snapshot['work'][0], snapshot['steps'][0]
+    assert work['stage'] == '现场实施'
+    assert work['chapter'] == '1 实施 / 1.1 到场准备'
+    assert work['number'] == '1.1.1' and step['number'] == '1.1.2'
+    assert work['checks'][0]['safety'] is True and step['checks'][0]['name'] == check['name']
+    assert snapshot['items'][0]['quantity'] == 0 and snapshot['items'][0]['note'] == '班组保管'
+    docs = snapshot['documents']
+    assert len(docs) == 3
+    project_doc = next(row for row in docs if row['scope'] == 'project')
+    assert project_doc['work_id'] == work['id'] and project_doc['code'] == 'NET-1'
+    assert project_doc['template_no'] == 'F-01' and project_doc['note'] == '现场签字'
+    vehicle_docs = [row for row in docs if row['scope'] == 'vehicle']
+    assert {row['vehicle_id'] for row in vehicle_docs} == {row['id'] for row in snapshot['vehicles']}
+    assert all(row['step_id'] == step['id'] and not row['required'] for row in vehicle_docs)
+    checked(update(client, tid, normal, name='模板已经修改', checks=[]))
+    checked(update(client, tid, vehicle, files=[]))
+    after = checked(client.get(f'/api/projects/{project["id"]}'))
+    assert after['work'][0]['name'] == '网络部署' and len(after['documents']) == 3
+
+
+def test_optional_selection_is_applied_and_invalid_selection_is_atomic(client):
+    tid = template(client)['id']
+    add(client, tid, 'work', '必选工作')
+    optional = add(client, tid, 'work', '可选对接', optional=True, per_vehicle=True,
+                   files=[{'name': '对接说明'}])
+    for selection, step_count in [(None, 1), ([], 0), ([optional['id']], 1)]:
+        payload = {'name': '选择模板项目', 'template_id': tid}
+        if selection is not None:
+            payload['optional_row_ids'] = selection
+        project = checked(client.post('/api/projects', json=payload), 201)
+        snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+        assert len(snapshot['steps']) == step_count
+        assert len(snapshot['documents']) == step_count
+        assert len(snapshot['work']) == 1
+    for selection in [['missing'], [optional['id'], optional['id']], 'bad']:
+        result = client.post('/api/projects', json={'name': '不应写入的项目', 'template_id': tid, 'optional_row_ids': selection})
+        assert result.status_code == 422
+    assert not any(row['name'] == '不应写入的项目' for row in client.get('/api/overview').json()['projects'])
+
+
+def test_tree_rejects_cycles_cross_template_parent_and_nonchapter_parent(client):
+    tid = template(client)['id']
+    a = add(client, tid, 'chapter', '父章')
+    b = add(client, tid, 'chapter', '子章', parent_id=a['id'])
+    work = add(client, tid, 'work', '工作')
+    foreign = add(client, template(client, '另一个模板')['id'], 'chapter', '外部章')
+    assert update(client, tid, a, parent_id=b['id']).status_code == 422
+    assert update(client, tid, a, parent_id=a['id']).status_code == 422
+    assert update(client, tid, b, parent_id=foreign['id']).status_code == 422
+    assert update(client, tid, b, parent_id=work['id']).status_code == 422
+    assert update(client, tid, a, kind='work').status_code == 422
+    assert next(row for row in tree(client, tid) if row['id'] == a['id'])['parent_id'] is None
+
+
+def test_copy_remaps_tree_and_nested_ids_and_is_independent(client):
+    tid = template(client)['id']
+    chapter = add(client, tid, 'chapter', '准备')
+    work = add(client, tid, 'work', '清点', parent_id=chapter['id'], checks=[{'name': '数量正确'}],
+               files=[{'name': '清单'}])
+    copy = checked(client.post(f'/api/templates/{tid}/copy'))
+    a, b = copy['rows']
+    assert a['id'] != chapter['id'] and b['parent_id'] == a['id']
+    assert b['checks'][0]['id'] != work['checks'][0]['id']
+    assert b['files'][0]['id'] != work['files'][0]['id']
+    checked(update(client, copy['id'], b, name='副本修改'))
+    assert tree(client, tid)[1]['name'] == '清点'
+
+
+def test_delete_restore_chapter_does_not_restore_previously_deleted_child(client):
+    tid = template(client)['id']
+    a = add(client, tid, 'chapter', '实施')
+    b = add(client, tid, 'chapter', '子章', parent_id=a['id'])
+    old = add(client, tid, 'work', '此前已删', parent_id=b['id'])
+    live = add(client, tid, 'work', '仍保留', parent_id=b['id'])
+    checked(client.delete(f'/api/templates/{tid}/rows/{old["id"]}'))
+    checked(client.delete(f'/api/templates/{tid}/rows/{a["id"]}'))
+    assert tree(client, tid) == []
+    assert client.post(f'/api/templates/{tid}/rows/{live["id"]}/restore').status_code == 409
+    checked(client.post(f'/api/templates/{tid}/rows/{a["id"]}/restore'))
+    assert {row['id'] for row in tree(client, tid)} == {a['id'], b['id'], live['id']}
+
+
+def test_sibling_reorder_and_reparent_recalculate_numbers(client):
+    tid = template(client)['id']
+    a = add(client, tid, 'chapter', '甲')
+    b = add(client, tid, 'chapter', '乙')
+    a1 = add(client, tid, 'work', '甲一', parent_id=a['id'])
+    a2 = add(client, tid, 'work', '甲二', parent_id=a['id'])
+    assert client.put(f'/api/templates/{tid}/rows/order', json={'ids': [a1['id']]}).status_code == 409
+    reordered = checked(client.put(f'/api/templates/{tid}/rows/order', json={'ids': [b['id'], a['id'], a2['id'], a1['id']]}))['rows']
+    numbered = {row['name']: row['number'] for row in reordered}
+    assert numbered == {'乙': '1', '甲': '2', '甲二': '2.1', '甲一': '2.2'}
+    moved = checked(update(client, tid, a1, parent_id=b['id']))
+    assert moved['number'] == '1.1' and moved['chapter'] == '1 乙'
+
+
+def test_nested_edits_enforce_conflicts_and_validation(client):
+    tid = template(client)['id']
+    work = add(client, tid, 'work', '检查', checks=[{'name': '原检查'}])
+    first = checked(update(client, tid, work, checks=[{'name': '新检查', 'required': False}]))
+    assert first['checks'][0]['name'] == '新检查'
+    assert update(client, tid, work, checks=[]).status_code == 409
+    for fields in [{'checks': [{'name': ''}]}, {'files': [{'name': '文件', 'scope': 'invalid'}]},
+                   {'per_vehicle': 'yes'}, {'files': [{'name': '文件', 'unknown': 1}]}]:
+        assert client.post(f'/api/templates/{tid}/rows', json={'kind': 'work', 'name': '无效', **fields}).status_code == 422
+    assert client.post(f'/api/templates/{tid}/rows', json={'kind': 'chapter', 'name': '无效章', 'optional': True}).status_code == 422
+
+
+def test_chapter_excel_roundtrip_preserves_structure_checks_and_files(client):
+    tid = template(client)['id']
+    a = add(client, tid, 'chapter', '准备', note='章节说明')
+    b = add(client, tid, 'chapter', '车辆', parent_id=a['id'], stage='实施')
+    original = add(client, tid, 'work', '点检', parent_id=b['id'], optional=True, per_vehicle=True,
+                   checks=[{'name': '停车检查', 'safety': True}], files=[{'name': '报告', 'scope': 'vehicle', 'code': 'A.1'}])
+    data = client.get(f'/api/templates/{tid}/export.xlsx').content
+    wb = load_workbook(BytesIO(data))
+    assert '章节内容' in wb.sheetnames
+    assert all(cell.data_type != 'f' for row in wb['章节内容'] for cell in row)
+    preview = checked(client.post('/api/templates/import?preview=1', files={'file': ('章节.xlsx', data)}))
+    assert preview['creates'] == 3 and not preview['errors']
+    imported = checked(client.post('/api/templates/import?preview=0', files={'file': ('章节.xlsx', data)}))['rows']
+    assert [row['number'] for row in imported] == ['1', '1.1', '1.1.1']
+    assert imported[2]['parent_id'] == imported[1]['id']
+    assert imported[2]['checks'] == original['checks'] and imported[2]['files'] == original['files']
+    assert imported[2]['optional'] and imported[2]['per_vehicle']
+
+
+def test_invalid_excel_hierarchy_fails_without_partial_template(client):
+    data = workbook_bytes([('章节内容', TREE_COLUMNS, [
+        {'number': '1', 'parent_number': '1.1', 'kind': 'chapter', 'name': '父章'},
+        {'number': '1.1', 'parent_number': '1', 'kind': 'chapter', 'name': '子章'},
+    ])])
+    before = len(client.get('/api/templates').json())
+    preview = checked(client.post('/api/templates/import?preview=1', files={'file': ('无效.xlsx', data)}))
+    assert preview['errors']
+    assert client.post('/api/templates/import?preview=0', files={'file': ('无效.xlsx', data)}).status_code == 422
+    assert len(client.get('/api/templates').json()) == before
+
+
+def test_vehicle_documents_follow_later_vehicle_creation_and_preserve_deleted_copies(client, db, admin):
+    from app.models import Project, Vehicle, Document
+    from app.services.template_tree import sync_vehicle_documents
+
+    tid = template(client)['id']
+    source = add(client, tid, 'work', '车辆验收', per_vehicle=True,
+                 files=[{'name': '验收表', 'scope': 'vehicle', 'code': 'AC-1'}])
+    project = checked(client.post('/api/projects', json={'name': '后补车辆', 'template_id': tid}), 201)
+    assert checked(client.get(f'/api/projects/{project["id"]}'))['documents'] == []
+    # Subsequent project copies use the stored rule, even after the source template changes.
+    checked(update(client, tid, source, files=[]))
+    vehicle = checked(client.post(f'/api/projects/{project["id"]}/vehicles', json={'vehicle_no': 'CAR-1'}), 201)
+    snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+    document = snapshot['documents'][0]
+    assert document['vehicle_id'] == vehicle['id'] and document['code'] == 'AC-1'
+    assert document['name'] == '验收表 · CAR-1'
+    checked(client.delete(f'/api/projects/{project["id"]}/documents/{document["id"]}'))
+    db.expire_all()
+    sync_vehicle_documents(db, db.get(Project, project['id']), db.get(Vehicle, vehicle['id']), admin)
+    db.commit()
+    assert db.query(Document).filter_by(vehicle_id=vehicle['id']).count() == 1
+    assert checked(client.get(f'/api/projects/{project["id"]}'))['documents'] == []
+
+
+def test_document_bundle_compiles_only_its_files(client):
+    tid = template(client)['id']
+    add(client, tid, 'document', '发车资料包', files=[{'name': '发货清单'}, {'name': '装箱单'}])
+    add(client, tid, 'document', '旧版独立资料')
+    project = checked(client.post('/api/projects', json={'name': '资料包项目', 'template_id': tid}), 201)
+    documents = checked(client.get(f'/api/projects/{project["id"]}'))['documents']
+    assert [row['name'] for row in documents] == ['发货清单', '装箱单', '旧版独立资料']
+
+
+def test_per_vehicle_files_hide_restore_and_expire_with_the_vehicle(client, db):
+    from datetime import timedelta
+    from app import config
+    from app.models import Document, File, Vehicle
+    from app.services.cleanup import cleanup
+    from app.time_utils import utcnow
+
+    tid = template(client)['id']
+    add(client, tid, 'work', '单车检查', per_vehicle=True,
+        files=[{'name': '单车检查报告', 'scope': 'vehicle'}])
+    project = checked(client.post('/api/projects', json={'name': '车辆资料回收', 'template_id': tid, 'vehicle_count': 1}), 201)
+    pid = project['id']
+    snapshot = checked(client.get(f'/api/projects/{pid}'))
+    vehicle, document = snapshot['vehicles'][0], snapshot['documents'][0]
+    uploaded = checked(client.post(f'/api/projects/{pid}/files',
+                                   data={'owner_kind': 'document', 'owner_id': document['id']},
+                                   files={'file': ('检查报告.pdf', b'%PDF-1.4\n%%EOF', 'application/pdf')}))
+    file_path = config.DATA_DIR / db.get(File, uploaded['id']).storage_path
+    assert file_path.exists()
+    checked(client.delete(f'/api/projects/{pid}/vehicles/{vehicle["id"]}'))
+    deleted = checked(client.get(f'/api/projects/{pid}'))
+    assert deleted['documents'] == [] and deleted['files'] == []
+    workbook = load_workbook(BytesIO(client.get(f'/api/projects/{pid}/export.xlsx?kind=documents').content))
+    assert workbook['资料'].max_row == 1
+    assert client.get(f'/api/files/{uploaded["id"]}').status_code == 404
+    checked(client.post(f'/api/projects/{pid}/vehicles/{vehicle["id"]}/restore'))
+    restored = checked(client.get(f'/api/projects/{pid}'))
+    assert [row['id'] for row in restored['documents']] == [document['id']]
+    assert [row['id'] for row in restored['files']] == [uploaded['id']]
+    assert client.get(f'/api/files/{uploaded["id"]}').status_code == 200
+    checked(client.delete(f'/api/projects/{pid}/vehicles/{vehicle["id"]}'))
+    db.expire_all()
+    db.get(Vehicle, vehicle['id']).deleted_at = utcnow() - timedelta(days=31)
+    db.commit()
+    cleanup(db)
+    db.expire_all()
+    assert db.get(Vehicle, vehicle['id']) is None
+    assert db.get(Document, document['id']) is None and db.get(File, uploaded['id']) is None
+    assert not file_path.exists()
+    assert checked(client.get(f'/api/projects/{pid}'))['documents'] == []
+    assert client.get(f'/api/files/{uploaded["id"]}').status_code == 404
+
+
+def test_optional_documents_do_not_count_as_overview_gaps(client):
+    tid = template(client)['id']
+    add(client, tid, 'document', '资料包', files=[
+        {'name': '项目选交资料', 'required': False},
+        {'name': '单车选交资料', 'required': False, 'scope': 'vehicle'},
+        {'name': '必交资料', 'required': True},
+    ])
+    project = checked(client.post('/api/projects', json={'name': '选交资料缺口', 'template_id': tid, 'vehicle_count': 2}), 201)
+    summary = next(row for row in checked(client.get('/api/overview'))['projects'] if row['id'] == project['id'])
+    assert summary['totals']['documents'] == 4
+    assert summary['gaps']['documents'] == 1
+    assert [row['label'] for row in summary['details']['documents']] == ['必交资料']
+
+
+def test_excel_vehicle_and_lifecycle_imports_apply_copied_vehicle_document_rules(client):
+    from app.services.excel_io import SCHEMAS, LIFECYCLE
+
+    tid = template(client)['id']
+    add(client, tid, 'work', '调试', per_vehicle=True, files=[{'name': '调试记录', 'scope': 'vehicle'}])
+    project = checked(client.post('/api/projects', json={'name': '导入车辆资料', 'template_id': tid}), 201)
+    pid = project['id']
+    for kind, columns, number in [('vehicles', SCHEMAS['vehicles'], 'EXCEL-1'), ('lifecycle', LIFECYCLE, 'EXCEL-2')]:
+        rows = [{'vehicle_no': number, 'content': '首次调试'}]
+        content = workbook_bytes([('数据', columns, rows)])
+        url = f'/api/projects/{pid}/import/{kind}?preview=0'
+        checked(client.post(url, files={'file': ('车辆.xlsx', content)}))
+        checked(client.post(url, files={'file': ('车辆.xlsx', content)}))
+    snapshot = checked(client.get(f'/api/projects/{pid}'))
+    assert len(snapshot['vehicles']) == 2 and len(snapshot['documents']) == 2
+    assert {row['vehicle_id'] for row in snapshot['documents']} == {row['id'] for row in snapshot['vehicles']}
+    assert len({row['rule_key'] for row in snapshot['documents']}) == 1

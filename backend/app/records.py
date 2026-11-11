@@ -16,19 +16,21 @@ KIND_MODELS = {'steps': ProjectStep, 'vehicles': Vehicle, 'vehicle-records': Veh
                'work': WorkItem, 'issues': Issue, 'documents': Document, 'items': Item}
 FIELDS = {
     'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注', 'is_closed': '已结束'},
-    'steps': {'name': '环节', 'sort_order': '顺序'},
+    'steps': {'name': '环节', 'note': '说明', 'sort_order': '顺序'},
     'vehicles': {'vehicle_no': '车辆编号', 'fleet_no': '车号', 'model': '型号', 'config_no': '配置号',
                  'commissioning_note': '调车时间记录', 'note': '备注', 'sort_order': '顺序'},
     'vehicle-records': {'vehicle_id': '车辆', 'category': '分类', 'content': '变更内容',
                         'recorded_by_name': '记录人', 'recorded_on': '记录时间'},
     'work': {'stage': '阶段', 'name': '工作', 'note': '备注', 'done': '已做', 'sort_order': '顺序'},
     'issues': {'vehicle_id': '车辆', 'description': '问题描述', 'resolution': '处理结果', 'is_closed': '已关'},
-    'documents': {'name': '资料', 'note': '备注', 'sort_order': '顺序'},
+    'documents': {'name': '资料', 'note': '备注', 'code': '资料编号', 'template_no': '模板编号', 'required': '必交', 'sort_order': '顺序'},
     'items': {'name': '名称', 'spec': '规格', 'quantity': '数量', 'unit': '单位', 'arrived': '已到',
+              'item_code': '物品编号', 'category': '物品分类', 'ownership': '归属', 'serial_no': '序列号',
+              'location': '现场位置', 'custodian': '保管人',
               'note': '备注', 'sort_order': '顺序'},
     'vehicle-types': {'name': '型号名称', 'note': '备注', 'is_enabled': '启用', 'sort_order': '顺序'},
 }
-BOOL_FIELDS = {'done', 'is_closed', 'arrived', 'is_enabled'}
+BOOL_FIELDS = {'done', 'is_closed', 'arrived', 'is_enabled', 'required'}
 REQUIRED = {'projects': {'name'}, 'steps': {'name'}, 'vehicles': {'vehicle_no'},
             'vehicle-records': {'vehicle_id', 'content'}, 'work': {'name'},
             'issues': {'description'}, 'documents': {'name'}, 'items': {'name'}, 'vehicle-types': {'name'}}
@@ -142,7 +144,11 @@ def validate_values(kind, values, *, create=False):
                 raise HTTPException(422, f'{FIELDS[kind][key]}不能超过 {limit} 字')
             if key in REQUIRED.get(kind, set()) and not value:
                 raise HTTPException(422, '必填栏目不能为空')
-        if key == 'category' and value not in {'故障', '维修', '保养', '检查', '其他'}:
+        if key == 'category' and kind == 'items' and value not in {'equipment', 'tool', 'spare_part', 'material', 'consumable', 'document', 'other'}:
+            raise HTTPException(422, '物品分类不正确')
+        if key == 'ownership' and kind == 'items' and value not in {'company', 'client', 'third_party'}:
+            raise HTTPException(422, '物品归属不正确')
+        if key == 'category' and kind != 'items' and value not in {'故障', '维修', '保养', '检查', '其他'}:
             raise HTTPException(422, '车辆记录分类不正确')
         result[key] = value
     return result

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app import config
 from app.db import get_db
 from app.deps import get_current_user, permission, recheck_user
-from app.models import Document, File, Issue, User
+from app.models import Document, File, Issue, User, Vehicle
 from app.records import add_log, project_or_404, serialize, touch_project
 from app.time_utils import utcnow
 
@@ -47,6 +47,10 @@ def validate_owner(db, pid, kind, oid):
     row = db.get(model, oid) if model and oid else None
     if row is None or row.project_id != pid or row.deleted_at:
         raise HTTPException(404, "关联资料或问题不存在")
+    if isinstance(row, Document) and (row.scope == 'vehicle' or row.vehicle_id):
+        vehicle = db.get(Vehicle, row.vehicle_id) if row.vehicle_id else None
+        if vehicle is None or vehicle.project_id != pid or vehicle.deleted_at:
+            raise HTTPException(404, "资料所属车辆不存在或已删除")
 
 
 @router.post("/projects/{pid}/files")
