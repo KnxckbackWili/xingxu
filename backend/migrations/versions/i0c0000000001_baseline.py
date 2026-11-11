@@ -1,4 +1,4 @@
-"""Initial unreleased v4 baseline: chapter templates and site inventory."""
+"""Initial unreleased v4 baseline: transaction templates and site inventory."""
 from alembic import op
 import sqlalchemy as sa
 
@@ -123,39 +123,6 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_files_owner_id'), ['owner_id'], unique=False)
         batch_op.create_index(batch_op.f('ix_files_project_id'), ['project_id'], unique=False)
 
-    op.create_table('items',
-    sa.Column('project_id', sa.String(length=36), nullable=False),
-    sa.Column('name', sa.String(length=500), nullable=False),
-    sa.Column('chapter', sa.String(length=500), nullable=False),
-    sa.Column('number', sa.String(length=50), nullable=False),
-    sa.Column('spec', sa.String(length=500), nullable=False),
-    sa.Column('quantity', sa.Float(), nullable=False),
-    sa.Column('stock_quantity', sa.Float(), nullable=False),
-    sa.Column('borrowed_quantity', sa.Float(), nullable=False),
-    sa.Column('item_code', sa.String(length=200), nullable=False),
-    sa.Column('category', sa.String(length=50), nullable=False),
-    sa.Column('ownership', sa.String(length=50), nullable=False),
-    sa.Column('serial_no', sa.String(length=200), nullable=False),
-    sa.Column('location', sa.String(length=200), nullable=False),
-    sa.Column('custodian', sa.String(length=200), nullable=False),
-    sa.Column('unit', sa.String(length=50), nullable=False),
-    sa.Column('arrived', sa.Boolean(), nullable=False),
-    sa.Column('arrived_by', sa.String(length=36), nullable=True),
-    sa.Column('arrived_at', sa.DateTime(), nullable=True),
-    sa.Column('note', sa.Text(), nullable=False),
-    sa.Column('sort_order', sa.Integer(), nullable=False),
-    sa.Column('id', sa.String(length=36), nullable=False),
-    sa.Column('created_at', sa.DateTime(), nullable=False),
-    sa.Column('created_by', sa.String(length=36), nullable=True),
-    sa.Column('updated_at', sa.DateTime(), nullable=False),
-    sa.Column('deleted_at', sa.DateTime(), nullable=True),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
-    sa.PrimaryKeyConstraint('id')
-    )
-    with op.batch_alter_table('items', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_items_deleted_at'), ['deleted_at'], unique=False)
-        batch_op.create_index(batch_op.f('ix_items_project_id'), ['project_id'], unique=False)
-
     op.create_table('project_steps',
     sa.Column('project_id', sa.String(length=36), nullable=False),
     sa.Column('name', sa.String(length=200), nullable=False),
@@ -163,6 +130,7 @@ def upgrade() -> None:
     sa.Column('number', sa.String(length=50), nullable=False),
     sa.Column('note', sa.Text(), nullable=False),
     sa.Column('checks', sa.JSON(), nullable=False),
+    sa.Column('reference_docs', sa.JSON(), nullable=False),
     sa.Column('sort_order', sa.Integer(), nullable=False),
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('created_at', sa.DateTime(), nullable=False),
@@ -176,6 +144,25 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_project_steps_deleted_at'), ['deleted_at'], unique=False)
         batch_op.create_index(batch_op.f('ix_project_steps_project_id'), ['project_id'], unique=False)
 
+    op.create_table('template_assets',
+    sa.Column('template_id', sa.String(length=36), nullable=False),
+    sa.Column('filename', sa.String(length=500), nullable=False),
+    sa.Column('size', sa.Integer(), nullable=False),
+    sa.Column('mime', sa.String(length=200), nullable=False),
+    sa.Column('sha256', sa.String(length=64), nullable=False),
+    sa.Column('storage_path', sa.Text(), nullable=False),
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('created_at', sa.DateTime(), nullable=False),
+    sa.Column('created_by', sa.String(length=36), nullable=True),
+    sa.Column('updated_at', sa.DateTime(), nullable=False),
+    sa.Column('deleted_at', sa.DateTime(), nullable=True),
+    sa.ForeignKeyConstraint(['template_id'], ['templates.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id')
+    )
+    with op.batch_alter_table('template_assets', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_template_assets_deleted_at'), ['deleted_at'], unique=False)
+        batch_op.create_index(batch_op.f('ix_template_assets_template_id'), ['template_id'], unique=False)
+
     op.create_table('template_rows',
     sa.Column('template_id', sa.String(length=36), nullable=False),
     sa.Column('parent_id', sa.String(length=36), nullable=True),
@@ -187,6 +174,8 @@ def upgrade() -> None:
     sa.Column('per_vehicle', sa.Boolean(), nullable=False),
     sa.Column('checks', sa.JSON(), nullable=False),
     sa.Column('files', sa.JSON(), nullable=False),
+    sa.Column('reference_docs', sa.JSON(), nullable=False),
+    sa.Column('purchases', sa.JSON(), nullable=False),
     sa.Column('spec', sa.String(length=500), nullable=False),
     sa.Column('quantity', sa.Float(), nullable=False),
     sa.Column('unit', sa.String(length=50), nullable=False),
@@ -233,6 +222,7 @@ def upgrade() -> None:
     sa.Column('chapter', sa.String(length=500), nullable=False),
     sa.Column('number', sa.String(length=50), nullable=False),
     sa.Column('checks', sa.JSON(), nullable=False),
+    sa.Column('reference_docs', sa.JSON(), nullable=False),
     sa.Column('name', sa.String(length=500), nullable=False),
     sa.Column('note', sa.Text(), nullable=False),
     sa.Column('done', sa.Boolean(), nullable=False),
@@ -258,6 +248,7 @@ def upgrade() -> None:
     sa.Column('number', sa.String(length=50), nullable=False),
     sa.Column('code', sa.String(length=100), nullable=False),
     sa.Column('template_no', sa.String(length=100), nullable=False),
+    sa.Column('blank_file_id', sa.String(length=36), nullable=True),
     sa.Column('rule_key', sa.String(length=100), nullable=False),
     sa.Column('required', sa.Boolean(), nullable=False),
     sa.Column('scope', sa.String(length=20), nullable=False),
@@ -271,6 +262,7 @@ def upgrade() -> None:
     sa.Column('created_by', sa.String(length=36), nullable=True),
     sa.Column('updated_at', sa.DateTime(), nullable=False),
     sa.Column('deleted_at', sa.DateTime(), nullable=True),
+    sa.ForeignKeyConstraint(['blank_file_id'], ['files.id'], ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['step_id'], ['project_steps.id'], ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['vehicle_id'], ['vehicles.id'], ondelete='SET NULL'),
@@ -306,34 +298,44 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_issues_project_id'), ['project_id'], unique=False)
         batch_op.create_index(batch_op.f('ix_issues_vehicle_id'), ['vehicle_id'], unique=False)
 
-    op.create_table('item_movements',
+    op.create_table('items',
     sa.Column('project_id', sa.String(length=36), nullable=False),
-    sa.Column('item_id', sa.String(length=36), nullable=False),
-    sa.Column('movement_type', sa.String(length=30), nullable=False),
+    sa.Column('work_id', sa.String(length=36), nullable=True),
+    sa.Column('step_id', sa.String(length=36), nullable=True),
+    sa.Column('name', sa.String(length=500), nullable=False),
+    sa.Column('chapter', sa.String(length=500), nullable=False),
+    sa.Column('number', sa.String(length=50), nullable=False),
+    sa.Column('spec', sa.String(length=500), nullable=False),
     sa.Column('quantity', sa.Float(), nullable=False),
-    sa.Column('balance_after', sa.Float(), nullable=False),
-    sa.Column('borrowed_after', sa.Float(), nullable=False),
-    sa.Column('loan_id', sa.String(length=36), nullable=True),
-    sa.Column('from_location', sa.String(length=200), nullable=False),
-    sa.Column('to_location', sa.String(length=200), nullable=False),
-    sa.Column('handler', sa.String(length=200), nullable=False),
-    sa.Column('occurred_on', sa.String(length=50), nullable=False),
+    sa.Column('stock_quantity', sa.Float(), nullable=False),
+    sa.Column('borrowed_quantity', sa.Float(), nullable=False),
+    sa.Column('item_code', sa.String(length=200), nullable=False),
+    sa.Column('category', sa.String(length=50), nullable=False),
+    sa.Column('ownership', sa.String(length=50), nullable=False),
+    sa.Column('serial_no', sa.String(length=200), nullable=False),
+    sa.Column('location', sa.String(length=200), nullable=False),
+    sa.Column('custodian', sa.String(length=200), nullable=False),
+    sa.Column('unit', sa.String(length=50), nullable=False),
+    sa.Column('arrived', sa.Boolean(), nullable=False),
+    sa.Column('arrived_by', sa.String(length=36), nullable=True),
+    sa.Column('arrived_at', sa.DateTime(), nullable=True),
     sa.Column('note', sa.Text(), nullable=False),
+    sa.Column('sort_order', sa.Integer(), nullable=False),
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('created_at', sa.DateTime(), nullable=False),
     sa.Column('created_by', sa.String(length=36), nullable=True),
     sa.Column('updated_at', sa.DateTime(), nullable=False),
     sa.Column('deleted_at', sa.DateTime(), nullable=True),
-    sa.ForeignKeyConstraint(['item_id'], ['items.id'], ondelete='CASCADE'),
-    sa.ForeignKeyConstraint(['loan_id'], ['item_movements.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['step_id'], ['project_steps.id'], ondelete='SET NULL'),
+    sa.ForeignKeyConstraint(['work_id'], ['work_items.id'], ondelete='SET NULL'),
     sa.PrimaryKeyConstraint('id')
     )
-    with op.batch_alter_table('item_movements', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_item_movements_deleted_at'), ['deleted_at'], unique=False)
-        batch_op.create_index(batch_op.f('ix_item_movements_item_id'), ['item_id'], unique=False)
-        batch_op.create_index(batch_op.f('ix_item_movements_loan_id'), ['loan_id'], unique=False)
-        batch_op.create_index(batch_op.f('ix_item_movements_project_id'), ['project_id'], unique=False)
+    with op.batch_alter_table('items', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_items_deleted_at'), ['deleted_at'], unique=False)
+        batch_op.create_index(batch_op.f('ix_items_project_id'), ['project_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_items_step_id'), ['step_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_items_work_id'), ['work_id'], unique=False)
 
     op.create_table('vehicle_marks',
     sa.Column('vehicle_id', sa.String(length=36), nullable=False),
@@ -373,11 +375,47 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_vehicle_records_deleted_at'), ['deleted_at'], unique=False)
         batch_op.create_index(batch_op.f('ix_vehicle_records_vehicle_id'), ['vehicle_id'], unique=False)
 
+    op.create_table('item_movements',
+    sa.Column('project_id', sa.String(length=36), nullable=False),
+    sa.Column('item_id', sa.String(length=36), nullable=False),
+    sa.Column('movement_type', sa.String(length=30), nullable=False),
+    sa.Column('quantity', sa.Float(), nullable=False),
+    sa.Column('balance_after', sa.Float(), nullable=False),
+    sa.Column('borrowed_after', sa.Float(), nullable=False),
+    sa.Column('loan_id', sa.String(length=36), nullable=True),
+    sa.Column('from_location', sa.String(length=200), nullable=False),
+    sa.Column('to_location', sa.String(length=200), nullable=False),
+    sa.Column('handler', sa.String(length=200), nullable=False),
+    sa.Column('occurred_on', sa.String(length=50), nullable=False),
+    sa.Column('note', sa.Text(), nullable=False),
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('created_at', sa.DateTime(), nullable=False),
+    sa.Column('created_by', sa.String(length=36), nullable=True),
+    sa.Column('updated_at', sa.DateTime(), nullable=False),
+    sa.Column('deleted_at', sa.DateTime(), nullable=True),
+    sa.ForeignKeyConstraint(['item_id'], ['items.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['loan_id'], ['item_movements.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id')
+    )
+    with op.batch_alter_table('item_movements', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_item_movements_deleted_at'), ['deleted_at'], unique=False)
+        batch_op.create_index(batch_op.f('ix_item_movements_item_id'), ['item_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_item_movements_loan_id'), ['loan_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_item_movements_project_id'), ['project_id'], unique=False)
+
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
 # ### commands auto generated by Alembic - please adjust! ###
+    with op.batch_alter_table('item_movements', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f('ix_item_movements_project_id'))
+        batch_op.drop_index(batch_op.f('ix_item_movements_loan_id'))
+        batch_op.drop_index(batch_op.f('ix_item_movements_item_id'))
+        batch_op.drop_index(batch_op.f('ix_item_movements_deleted_at'))
+
+    op.drop_table('item_movements')
     with op.batch_alter_table('vehicle_records', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_vehicle_records_vehicle_id'))
         batch_op.drop_index(batch_op.f('ix_vehicle_records_deleted_at'))
@@ -389,13 +427,13 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_vehicle_marks_deleted_at'))
 
     op.drop_table('vehicle_marks')
-    with op.batch_alter_table('item_movements', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_item_movements_project_id'))
-        batch_op.drop_index(batch_op.f('ix_item_movements_loan_id'))
-        batch_op.drop_index(batch_op.f('ix_item_movements_item_id'))
-        batch_op.drop_index(batch_op.f('ix_item_movements_deleted_at'))
+    with op.batch_alter_table('items', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f('ix_items_work_id'))
+        batch_op.drop_index(batch_op.f('ix_items_step_id'))
+        batch_op.drop_index(batch_op.f('ix_items_project_id'))
+        batch_op.drop_index(batch_op.f('ix_items_deleted_at'))
 
-    op.drop_table('item_movements')
+    op.drop_table('items')
     with op.batch_alter_table('issues', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_issues_vehicle_id'))
         batch_op.drop_index(batch_op.f('ix_issues_project_id'))
@@ -426,16 +464,16 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_template_rows_deleted_at'))
 
     op.drop_table('template_rows')
+    with op.batch_alter_table('template_assets', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f('ix_template_assets_template_id'))
+        batch_op.drop_index(batch_op.f('ix_template_assets_deleted_at'))
+
+    op.drop_table('template_assets')
     with op.batch_alter_table('project_steps', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_project_steps_project_id'))
         batch_op.drop_index(batch_op.f('ix_project_steps_deleted_at'))
 
     op.drop_table('project_steps')
-    with op.batch_alter_table('items', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_items_project_id'))
-        batch_op.drop_index(batch_op.f('ix_items_deleted_at'))
-
-    op.drop_table('items')
     with op.batch_alter_table('files', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_files_project_id'))
         batch_op.drop_index(batch_op.f('ix_files_owner_id'))

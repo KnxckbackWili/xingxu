@@ -359,3 +359,38 @@
     padding-bottom: 12px;
   }
 }
+/* All related requirements belong to the selected transaction. */
+.transaction-config-tabs { min-width: 0; }
+.transaction-config-tabs .ant-tabs-nav { margin-bottom: 20px; }
+.transaction-config-tabs .ant-tabs-tab { font-size: 13px; }
+.transaction-config-tabs .ant-tabs-content-holder { min-width: 0; }
+.transaction-config-tabs .item-empty { margin-bottom: 14px; }
+.item-blank-template { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.transaction-reference-list, .template-asset-picker { display: flex; flex-direction: column; gap: 14px; }
+.transaction-reference { border: 1px solid var(--agv-border); border-radius: var(--agv-radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.item-reference-heading { display: flex; align-items: center; gap: 8px; }
+.item-reference-heading .ant-input { min-width: 0; flex: 1; }
+.asset-library-tools { display: flex; gap: 8px; align-items: center; }
+.asset-library-list { max-height: 340px; overflow: auto; }
+.asset-library-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--agv-border-soft); }
+.asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 440px) {
+  .item-reference-heading { flex-wrap: wrap; }
+  .item-reference-heading .ant-input { flex-basis: calc(100% - 30px); }
+  .transaction-config-tabs .ant-tabs-nav { margin-bottom: 14px; }
+  .transaction-config-tabs .ant-tabs-tab + .ant-tabs-tab { margin-left: 18px; }
+  .item-section-heading { flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
+  .template-asset-picker .ant-btn, .template-asset-picker .ant-input, .asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { min-height: 44px; }
+  .asset-library-tools { flex-wrap: wrap; }
+  .asset-library-tools > .ant-input-affix-wrapper { flex: 1 1 180px; }
+}
+.transaction-config-tabs > .ant-tabs-nav {
+  position: sticky;
+  top: var(--item-save-height, 64px);
+  z-index: 3;
+  background: var(--agv-bg-container);
+}
+.template-editor-pane { scroll-padding-top: 128px; }
+.template-item-editor input, .template-item-editor textarea, .template-item-editor button { scroll-margin-top: 130px; }

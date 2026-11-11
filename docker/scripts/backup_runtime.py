@@ -465,12 +465,14 @@ def _storage_inventory(connection, *, postgres=False):
         cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'")
     if cursor.fetchone():
         expected={}
-        for row in rows('files',('storage_path','size','sha256')):
-            key=row['storage_path']
-            path=PurePosixPath(key)
-            if path.is_absolute() or len(path.parts)!=3 or path.parts[0]!='uploads' or '..' in path.parts or '\\' in key:
-                raise BackupError('数据库快照包含不安全的原件路径')
-            expected[key]={'size':row['size'],'sha256':row['sha256']}
+        for table in ('files', 'template_assets'):
+            for row in rows(table,('storage_path','size','sha256')):
+                key=row['storage_path']
+                path=PurePosixPath(key)
+                valid_shape = (len(path.parts)==3 if table=='files' else len(path.parts)==4 and path.parts[1]=='templates')
+                if path.is_absolute() or not valid_shape or path.parts[0]!='uploads' or '..' in path.parts or '\\' in key:
+                    raise BackupError('数据库快照包含不安全的原件路径')
+                expected[key]={'size':row['size'],'sha256':row['sha256']}
         cursor.close()
         return expected,{'policy_removed_files':0,'policy_removed_bytes':0,'byte_recovery':'所有保留中的文件（含30天内删除文件）随备份保存。'}
     def obj(value):

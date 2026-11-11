@@ -1,22 +1,49 @@
 """模板事项树、统一事项校验及独立项目副本。"""
 from collections import defaultdict
 from copy import deepcopy
+import math
 from uuid import uuid4
 
 from fastapi import HTTPException
 
-from app.models import TemplateRow, WorkItem, ProjectStep, Document, Item, Vehicle
+from app.models import TemplateRow, WorkItem, ProjectStep, Document, Item, Vehicle, File
 from app.records import serialize
 
 ROW_KINDS = {'chapter': '分组', 'work': '工作', 'document': '资料', 'step': '车辆环节', 'item': '物品'}
-NESTED_FIELDS = {'checks', 'files'}
+NESTED_FIELDS = {'checks', 'files', 'reference_docs', 'purchases'}
 
 
 def validate_entries(field, value):
+    if field in {'reference_docs', 'purchases'}:
+        if not isinstance(value, list) or len(value) > 100:
+            raise HTTPException(422, '参考资料和采购物品分别最多 100 项')
+        permitted = ({'id', 'name', 'asset_id', 'note'} if field == 'reference_docs'
+                     else {'id', 'name', 'spec', 'quantity', 'unit', 'note'})
+        defaults = ({'note': ''} if field == 'reference_docs'
+                    else {'spec': '', 'quantity': 1, 'unit': '件', 'note': ''})
+        entries, ids = [], set()
+        for raw in value:
+            if not isinstance(raw, dict) or set(raw) - permitted:
+                raise HTTPException(422, '事务配置包含未知栏目')
+            entry = {**defaults, **raw}
+            entry.setdefault('id', str(uuid4()))
+            for key, content in entry.items():
+                if key == 'quantity':
+                    if isinstance(content, bool) or not isinstance(content, (int, float)) or not math.isfinite(content) or content < 0:
+                        raise HTTPException(422, '采购数量须为大于等于零的数值')
+                elif not isinstance(content, str) or len(content) > (10000 if key == 'note' else 36 if key in {'id', 'asset_id'} else 50 if key == 'unit' else 500):
+                    raise HTTPException(422, '事务配置文字或编号格式不正确')
+                else:
+                    entry[key] = content.strip()
+            if not entry.get('name') or not entry['id'] or entry['id'] in ids or (field == 'reference_docs' and not entry.get('asset_id')):
+                raise HTTPException(422, '请填写名称并选择有效资料，条目编号不可重复')
+            ids.add(entry['id'])
+            entries.append(entry)
+        return entries
     if not isinstance(value, list) or len(value) > (200 if field == 'checks' else 100):
         raise HTTPException(422, '检查点最多 200 条，关联资料最多 100 份')
     permitted = ({'id', 'name', 'description', 'required', 'safety'} if field == 'checks'
-                 else {'id', 'code', 'name', 'template_no', 'required', 'scope', 'note'})
+                 else {'id', 'code', 'name', 'template_no', 'required', 'scope', 'note', 'blank_asset_id'})
     defaults = ({'description': '', 'required': True, 'safety': False} if field == 'checks'
                 else {'code': '', 'template_no': '', 'required': True, 'scope': 'project', 'note': ''})
     result, ids = [], set()
@@ -29,7 +56,10 @@ def validate_entries(field, value):
             raise HTTPException(422, '检查点或关联资料编号无效或重复')
         ids.add(item['id'])
         for key, content in item.items():
-            if key in {'required', 'safety'}:
+            if key == 'blank_asset_id':
+                if content is not None and (not isinstance(content, str) or not 1 <= len(content) <= 36):
+                    raise HTTPException(422, '空白模板文件编号无效')
+            elif key in {'required', 'safety'}:
                 if not isinstance(content, bool):
                     raise HTTPException(422, '必需与安全项须为布尔值')
             elif key != 'id':
@@ -53,6 +83,8 @@ def validate_shape(values):
         raise HTTPException(422, '只有工作项可以设置按每台车记录')
     if values.get('checks') and kind not in {'work', 'step'}:
         raise HTTPException(422, '只有工作和车辆环节可以设置检查点')
+    if (values.get('reference_docs') or values.get('purchases')) and kind not in {'work', 'step'}:
+        raise HTTPException(422, '参考资料和采购物品请配置在事务内')
     if kind == 'chapter' and (values.get('files') or values.get('optional')):
         raise HTTPException(422, '请在分组内的工作、资料或物品事项上设置关联资料或可选项')
 
@@ -64,7 +96,7 @@ def active_rows(db, template_id):
 
 def row_values(row):
     return {key: getattr(row, key) for key in ('id', 'parent_id', 'kind', 'name', 'stage', 'sort_order',
-                                             'optional', 'per_vehicle', 'checks', 'files')}
+                                             'optional', 'per_vehicle', 'checks', 'files', 'reference_docs', 'purchases')}
 
 
 def validate_tree(rows):
@@ -96,6 +128,9 @@ def validate_proposed(db, template_id, row_id, changes):
     if not found:
         rows.append({'id': row_id, 'parent_id': None, 'kind': 'work', **changes})
     validate_tree(rows)
+    from app.services.template_assets import validate_asset_links
+    for row in rows:
+        validate_asset_links(db, template_id, row)
 
 
 def numbered_rows(rows):
@@ -166,6 +201,10 @@ def sync_vehicle_documents(db, project, vehicle, user):
         for field, model in (('work_id', WorkItem), ('step_id', ProjectStep)):
             if values.get(field) and db.get(model, values[field]) is None:
                 values[field] = None
+        if values.get('blank_file_id'):
+            blank = db.get(File, values['blank_file_id'])
+            if not blank or blank.project_id != project.id or blank.deleted_at:
+                values['blank_file_id'] = None
         values['name'] = f"{rule['name']} · {vehicle.vehicle_no}"[:500]
         db.add(Document(id=str(uuid4()), project_id=project.id, created_by=user.id,
                         vehicle_id=vehicle.id, scope='vehicle', **values))
@@ -191,7 +230,11 @@ def compile_template(db, template_id, project, user, optional_row_ids=None):
         selected = optional_ids
     vehicles = db.query(Vehicle).filter_by(project_id=project.id, deleted_at=None).order_by(
         Vehicle.sort_order, Vehicle.created_at, Vehicle.id).all()
+    from app.services.template_assets import validate_asset_links, project_asset
+    for row in rows:
+        validate_asset_links(db, template_id, row_values(row))
     document_order, vehicle_rules = 0, []
+    asset_copies = {}
     omitted, execution_scopes = set(), {}
     for position, (source, number, chapter, stage) in enumerate(numbered_rows(rows)):
         # A deselected parent excludes its whole subtree, including required children.
@@ -204,18 +247,26 @@ def compile_template(db, template_id, project, user, optional_row_ids=None):
             continue
         common = {'id': str(uuid4()), 'project_id': project.id, 'created_by': user.id,
                   'name': source.name, 'number': number, 'chapter': chapter, 'sort_order': position}
+        references = [{**{key: entry[key] for key in ('id', 'name', 'note') if key in entry},
+                       'file_id': project_asset(db, template_id, entry['asset_id'], project, user, asset_copies)}
+                      for entry in source.reference_docs or []]
         if source.kind == 'work' and not source.per_vehicle:
-            work = WorkItem(**common, stage=stage or '准备工作', note=source.note, checks=deepcopy(source.checks))
+            work = WorkItem(**common, stage=stage or '准备工作', note=source.note, checks=deepcopy(source.checks), reference_docs=references)
             db.add(work)
             work_id, step_id = work.id, None
         elif source.kind == 'step' or (source.kind == 'work' and source.per_vehicle):
-            step = ProjectStep(**common, note=source.note, checks=deepcopy(source.checks))
+            step = ProjectStep(**common, note=source.note, checks=deepcopy(source.checks), reference_docs=references)
             db.add(step)
             work_id, step_id = None, step.id
         elif source.kind == 'item':
-            db.add(Item(**common, note=source.note, spec=source.spec, quantity=source.quantity, unit=source.unit))
+            db.add(Item(**common, note=source.note, spec=source.spec, quantity=source.quantity, unit=source.unit, work_id=work_id, step_id=step_id))
         execution_scopes[source.id] = (work_id, step_id)
         db.flush()
+        for purchase in source.purchases or []:
+            db.add(Item(id=str(uuid4()), project_id=project.id, created_by=user.id,
+                        name=purchase['name'], spec=purchase.get('spec', ''), quantity=purchase.get('quantity', 1),
+                        unit=purchase.get('unit', '件'), note=purchase.get('note', ''),
+                        number=number, chapter=chapter, sort_order=position, work_id=work_id, step_id=step_id))
         files = deepcopy(source.files or [])
         if source.kind == 'document' and not files:
             files = [{'name': source.name, 'note': source.note, 'required': True, 'scope': 'project'}]
@@ -231,7 +282,8 @@ def compile_template(db, template_id, project, user, optional_row_ids=None):
         for file in files:
             values = {'name': file['name'], 'number': number, 'chapter': file_path,
                       'note': file.get('note', ''), 'code': file.get('code', ''),
-                      'template_no': file.get('template_no', ''), 'required': file.get('required', True),
+                      'template_no': file.get('template_no', ''),
+                      'blank_file_id': project_asset(db, template_id, file['blank_asset_id'], project, user, asset_copies) if file.get('blank_asset_id') else None, 'required': file.get('required', True),
                       'work_id': work_id, 'step_id': step_id, 'sort_order': document_order}
             if file.get('scope') == 'vehicle':
                 vehicle_rules.append({**values, 'rule_key': f"{source.id}:{file.get('id') or uuid4()}"})

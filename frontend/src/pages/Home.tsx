@@ -117,13 +117,13 @@ export function ProjectCreate({
           <Form.Item name="template_id" label="项目模板">
             <Select
               allowClear
-              placeholder="选择模板，带入事项、子事项和关联资料"
+              placeholder="选择模板，带入分类、事务与相关配置"
               options={templates.map((t) => ({ label: t.name, value: t.id }))}
               onChange={(tid) => form.setFieldValue("optional_row_ids", tid ? (templates.find(t => t.id === tid)?.rows || []).filter((r: Row) => r.optional).map((r: Row) => r.id) : undefined)}
             />
           </Form.Item>
-          {optionalRows.length > 0 && <Form.Item name="optional_row_ids" label="本项目需要的可选事项"
-            extra="未选择上级事项时，其下所有子事项也不会带入项目。"
+          {optionalRows.length > 0 && <Form.Item name="optional_row_ids" label="本项目需要的可选事务"
+            extra="按实际需要选择，事务的资料和采购配置会一起带入。"
             getValueFromEvent={(ids: string[]) => ids.filter(id => ancestorsSelected(templateRows.find(r => r.id === id)!, new Set(ids)))}>
             <Checkbox.Group className="template-option-list" options={optionalRows.map(r => ({ value: r.id, label: `${r.number || ''} ${r.name}`, disabled: !ancestorsSelected(r, new Set(selectedOptionalIds)) }))} />
           </Form.Item>}

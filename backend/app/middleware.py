@@ -168,7 +168,7 @@ class UploadBodyLimitMiddleware:
         from starlette.formparsers import MultiPartException
         from starlette.responses import JSONResponse
         if (scope['type'] != 'http' or scope.get('method') != 'POST'
-                or not re.fullmatch(r'/api/projects/[^/]+/files', scope.get('path', ''))):
+                or not re.fullmatch(r'/api/(?:projects/[^/]+/files|templates/[^/]+/assets)', scope.get('path', ''))):
             return await self.app(scope, receive, send)
         limit = config.MAX_UPLOAD_MB * 1024 * 1024 + 64 * 1024
         detail = f'上传内容超过单个文件 {config.MAX_UPLOAD_MB} MB 的限制'

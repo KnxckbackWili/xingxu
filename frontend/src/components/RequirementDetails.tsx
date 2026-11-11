@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Button, Drawer, Empty, Select, Tag } from 'antd';
-import { FileTextOutlined } from '@ant-design/icons';
+import { DownloadOutlined, FileTextOutlined } from '@ant-design/icons';
+import { Link } from 'react-router-dom';
+import { download } from '../api/client';
 import type { Row } from '../api/types';
-import { FileArea } from './Shared';
+import { CheckButton, FileArea } from './Shared';
 import './requirements.css';
 
 export default function RequirementDetails({ row, documents, files, vehicles, projectId, onRefresh, compact = false }: {
@@ -21,17 +23,28 @@ export default function RequirementDetails({ row, documents, files, vehicles, pr
   </>;
 }
 
-export function RequirementContent({ row, documents, files, vehicles, projectId, onRefresh, columns = false }: {
+export function RequirementContent({ row, documents, files, vehicles, projectId, onRefresh, columns = false, items, onItemArrival }: {
   row: Row; documents: Row[]; files: Row[]; vehicles: Row[]; projectId: string;
-  onRefresh: () => void; columns?: boolean;
+  onRefresh: () => void; columns?: boolean; items?: Row[];
+  onItemArrival?: (item: Row, arrived: boolean) => Promise<void>;
 }) {
   const [vehicleId, setVehicleId] = useState('');
   const checks: Row[] = row.checks || [];
+  const references: Row[] = row.reference_docs || [];
+  const supportingFiles = new Set([...references.map(ref => ref.file_id), ...documents.map(doc => doc.blank_file_id)].filter(Boolean));
+  const submittedFiles = files.filter(file => !supportingFiles.has(file.id));
   const selected = documents.filter(d => !vehicleId || !d.vehicle_id || d.vehicle_id === vehicleId);
   return <div className="requirement-details">
     {row.chapter && <p className="muted">{row.chapter}</p>}
     {row.note && <p className="requirement-note">{row.note}</p>}
     <div className={columns ? 'requirements-columns' : undefined}>
+      <section aria-label="可查看资料" className="transaction-resources">
+        <h3>可查看资料 <span className="count-label">{references.length}</span></h3>
+        {references.length ? <ul className="requirement-references">{references.map(ref => <li key={ref.id}>
+          {ref.file_id ? <Button type="link" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${encodeURIComponent(ref.file_id)}`)}>{ref.name || '参考资料'}</Button> : <strong>{ref.name || '参考资料'}</strong>}
+          {ref.note && <p className="requirement-note">{ref.note}</p>}
+        </li>)}</ul> : <p className="muted">没有关联参考资料。</p>}
+      </section>
       <section aria-label="检查要求">
         <h3>检查要点</h3>
         {checks.length ? <ol className="requirement-checks">{checks.map((check, index) => <li key={check.id || index}>
@@ -39,19 +52,36 @@ export function RequirementContent({ row, documents, files, vehicles, projectId,
           {check.description && <p>{check.description}</p>}
         </li>)}</ol> : <p className="muted">没有单独的检查要点。</p>}
       </section>
-      <section aria-label="事项资料">
-        <h3>要交的资料 <span className="count-label">{documents.length}</span></h3>
+      <section aria-label="待提交资料">
+        <h3>待提交资料 <span className="count-label">{documents.length}</span></h3>
         {documents.some(d => d.vehicle_id) && <Select aria-label="筛选资料车辆" className="requirement-vehicle" value={vehicleId} onChange={setVehicleId} options={[
           { value: '', label: '全部车辆' }, ...vehicles.map(v => ({ value: v.id, label: v.vehicle_no }))
         ]} />}
-        {!selected.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个事项没有资料要求" />}
-        {selected.map(doc => <article className="requirement-document" key={doc.id}>
-          <div className="requirement-doc-title"><strong>{doc.code && `${doc.code} · `}{doc.name}</strong><Tag>{doc.required === false ? '选交' : '必交'}</Tag></div>
-          <p className="muted">{doc.vehicle_id ? vehicles.find(v => v.id === doc.vehicle_id)?.vehicle_no || '每台车一份' : '项目交一份'}{doc.template_no ? ` · 模板编号：${doc.template_no}` : ''}</p>
-          {doc.note && <p className="requirement-note">{doc.note}</p>}
-          <FileArea compact projectId={projectId} ownerKind="document" ownerId={doc.id} files={files.filter(f => f.owner_kind === 'document' && f.owner_id === doc.id)} onRefresh={onRefresh} />
-        </article>)}
+        {!selected.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个事务不需要提交资料" />}
+        {selected.map(doc => <DocumentRequirement key={doc.id} doc={doc} files={submittedFiles} vehicles={vehicles} projectId={projectId} onRefresh={onRefresh} />)}
       </section>
+      {items && <section aria-label="采购物品">
+        <h3>采购物品 <span className="count-label">{items.length}</span></h3>
+        {items.length ? items.map(item => <article key={item.id} className="requirement-purchase">
+          <div className="requirement-doc-title"><strong>{item.name}</strong>{onItemArrival ? <CheckButton checked={!!item.arrived} label={`到货 ${item.name}`} by={item.arrived_by_name} date={item.arrived_at} onChange={arrived => onItemArrival(item, arrived)} /> : <Tag>{item.arrived ? '已到货' : '待到货'}</Tag>}</div>
+          <p>需求 {item.quantity ?? '待定'} {item.unit || '件'} · {item.arrived ? '已到货' : '待到货'}</p>
+          {item.spec && <p className="muted">{item.spec}</p>}
+          <p className="muted">现场库存 {item.stock_quantity ?? 0} {item.unit || '件'} · 借出未还 {item.borrowed_quantity ?? 0} {item.unit || '件'}</p>
+          <Link to={`/projects/${projectId}/items`}>查看库存与流转记录</Link>
+        </article>) : <p className="muted">这个事务没有采购物品。</p>}
+      </section>}
     </div>
   </div>;
+}
+
+export function DocumentRequirement({ doc, files, vehicles, projectId, onRefresh }: {
+  doc: Row; files: Row[]; vehicles: Row[]; projectId: string; onRefresh: () => void;
+}) {
+  return <article className="requirement-document">
+    <div className="requirement-doc-title"><strong>{doc.code && `${doc.code} · `}{doc.name}</strong><Tag>{doc.required === false ? '选交' : '必交'}</Tag></div>
+    <p className="muted">{doc.vehicle_id ? vehicles.find(v => v.id === doc.vehicle_id)?.vehicle_no || '每台车一份' : '项目交一份'}{doc.template_no ? ` · 模板编号：${doc.template_no}` : ''}</p>
+    {doc.note && <p className="requirement-note">{doc.note}</p>}
+    {doc.blank_file_id && <Button className="requirement-blank" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${encodeURIComponent(doc.blank_file_id)}`)}>下载空白模板</Button>}
+    <FileArea compact projectId={projectId} ownerKind="document" ownerId={doc.id} files={files.filter(file => file.owner_kind === 'document' && file.owner_id === doc.id && file.id !== doc.blank_file_id)} onRefresh={onRefresh} />
+  </article>;
 }

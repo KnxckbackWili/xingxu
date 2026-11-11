@@ -7,7 +7,7 @@
 |`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`|用户名密码登录、续期、退出，无二次验证|
 |`GET /auth/me`、`PUT /auth/password`|当前账号与修改自己的密码|
 |`GET /overview`|全部项目的五类缺口和明细，支持ETag/304|
-|`POST /projects`|名称、合同号、客户、可选模板和初始台数；optional_row_ids 可选择可选事项|
+|`POST /projects`|名称、合同号、客户、可选模板和初始台数；optional_row_ids 可选择可选事务|
 |`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和管理员软删除|
 |`POST /projects/{id}/restore`|管理员恢复30天内的项目|
 |`POST /projects/{id}/{kind}`|客户端UUID加业务字段，新增一条记录|
@@ -15,7 +15,7 @@
 |`POST …/{rid}/restore`、`PUT …/{kind}/order`|30天内恢复、按UUID列表排序|
 |`PUT /projects/{id}/vehicles/{vid}/steps/{sid}`|`{done: true/false}`设定环节|
 |`PUT /projects/{id}/steps/{sid}/all`|整列设定环节|
-|`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板及统一事项树|
+|`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板、分类与事务|
 |`POST /templates/{id}/copy`、`…/rows`|复制模板、编辑模板行|
 |`GET/POST /vehicle-types`、`PATCH/DELETE /vehicle-types/{id}`|车型名称、备注、启用状态|
 |`GET /history?project_id=&user_id=&before=`|倒序操作记录，每次最多100条|
@@ -49,9 +49,15 @@
 
 模板使用 `GET /templates/{id}/export.xlsx` 导出「事项内容」主表（含父编号、顺序、检查点和资料要求），导入保留层级，并兼容旧「章节内容」与原四张清单；`POST /templates/import?preview=1` 预览，`preview=0` 新建独立模板，可选表单 `name` 指定模板名。
 
-## 事项模板与物品流转
+## 分类、事务配置与物品流转
 
-模板行支持 `parent_id`、`kind=chapter/work/document/step/item`、`stage`、`name`、`note`、`optional`、`per_vehicle`、`checks`、`files` 及物品字段。`number` 为返回时计算的层级编号；同父行排序决定编号。任何类型均可成为上级事项，父级须有效且属于同一模板，禁止移入自身或后代。旧 `chapter` 仅作为分组兼容。检查点保存名称、说明、必需/安全；资料保存名称、编号、模板编号、必交、项目/每车范围和说明。数组修改同样使用 `from/to` 并进行冲突校验。
+模板界面以 `chapter` 表示分类，分类内的 `work` 表示事务；`per_vehicle` 控制项目一次或每车一次。事务的 `checks` 为检查要点、`files` 为提交要求、`reference_docs` 为可查看资料、`purchases` 为采购需求，四组配置可同时存在。`parent_id` 指向所属分类，`number` 按分类与事务顺序计算。旧通用行接口和导入格式仍兼容历史行，升级脚本将已有资料、物品和深层事项归入两层结构。
+
+`reference_docs` 保存 `{id,name,asset_id,note}`；`purchases` 保存 `{id,name,spec,quantity,unit,note}`。参考文件必须属于当前模板。`files` 的原字段继续支持，另可用 `blank_asset_id` 指定填写样表。数组与其他字段一同使用 `from/to` 保存，冲突时整次拒绝，不部分覆盖。
+
+`GET/POST /templates/{id}/assets` 列出或上传本模板资料库中的实际文件，上传使用 multipart `file`；`GET /template-assets/{id}` 下载，`?preview=1` 对安全图片/PDF预览。文件上传规则与项目文件一致。选择参考资料与指定空白样表只是关联文件，不生成已提交成果。
+
+创建项目后，参考文件和空白样表复制为项目独立文件；事务的 `reference_docs` 使用 `file_id`，资料清单项通过 `blank_file_id` 提供样表下载。模板之后的修改或删除不影响项目副本。采购生成关联 `work_id` 或 `step_id` 的物品需求，初始库存为零。每车事务的采购数量仍为此事务在项目中的总需求量，不随车数自动相乘。
 
 `GET/POST /projects/{pid}/items/{item_id}/movements` 查看或登记物品流转。`movement_type` 为 receive/borrow/return/issue/transfer/consume/return_owner/adjust；普通流转填 `quantity`，盘点填 `quantity_after` 和原因。借出/领用/退还必须填写 `handler`、`to_location`；归还另填 `loan_id`。`occurred_on` 为发生日期，`from_location`、`note` 为来源与说明。客户端 UUID 保证重试去重，同编号不同内容被拒绝。
 

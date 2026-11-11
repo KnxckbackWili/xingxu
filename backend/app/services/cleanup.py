@@ -4,7 +4,7 @@ from pathlib import Path
 import fcntl,json,os,tempfile
 from sqlalchemy import select,delete
 from app import config
-from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,ItemMovement,File,Template,TemplateRow,VehicleType,now
+from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,ItemMovement,File,TemplateAsset,Template,TemplateRow,VehicleType,now
 
 def _store_journal(path,values):
     fd,name=tempfile.mkstemp(prefix='.cleanup-',dir=config.DATA_DIR)
@@ -31,11 +31,13 @@ def _cleanup_locked(db,at):
     journal=config.DATA_DIR/'cleanup-pending.json'
     if journal.is_symlink():raise ValueError('清理日志路径不安全')
     pending=set(json.loads(journal.read_text()) if journal.exists() else [])
+    template_ids=list(db.scalars(select(Template.id).where(Template.deleted_at<cutoff)))
     project_ids=list(db.scalars(select(Project.id).where(Project.deleted_at<cutoff)))
     vehicle_ids=list(db.scalars(select(Vehicle.id).where(Vehicle.deleted_at<cutoff)))
     document_ids=list(db.scalars(select(Document.id).where((Document.deleted_at<cutoff)|(Document.vehicle_id.in_(vehicle_ids)))))
     issue_ids=list(db.scalars(select(Issue.id).where(Issue.deleted_at<cutoff)))
     doomed=db.scalars(select(File).where((File.deleted_at<cutoff)|(File.project_id.in_(project_ids))|((File.owner_kind=='document')&File.owner_id.in_(document_ids))|((File.owner_kind=='issue')&File.owner_id.in_(issue_ids)))).all()
+    doomed += db.scalars(select(TemplateAsset).where((TemplateAsset.deleted_at<cutoff)|(TemplateAsset.template_id.in_(template_ids)))).all()
     for f in doomed:
         pending.add(f.storage_path);db.delete(f)
     # Persist before commit. After a crash, an entry is only unlinked when its
@@ -43,7 +45,7 @@ def _cleanup_locked(db,at):
     _store_journal(journal,pending)
     db.flush()
     db.execute(delete(Document).where(Document.id.in_(document_ids)))
-    for cls in (VehicleRecord,VehicleMark,Issue,WorkItem,Document,ItemMovement,Item,Vehicle,ProjectStep,TemplateRow,Template,VehicleType,Project):
+    for cls in (VehicleRecord,VehicleMark,Issue,WorkItem,Document,ItemMovement,Item,Vehicle,ProjectStep,TemplateRow,TemplateAsset,Template,VehicleType,Project):
         db.execute(delete(cls).where(cls.deleted_at<cutoff))
     db.commit()
     remaining=set();removed=0
@@ -51,6 +53,7 @@ def _cleanup_locked(db,at):
         path=(config.DATA_DIR/relative).resolve()
         if not path.is_relative_to(config.UPLOAD_DIR.resolve()):continue
         if db.scalar(select(File.id).where(File.storage_path==relative).limit(1)):continue
+        if db.scalar(select(TemplateAsset.id).where(TemplateAsset.storage_path==relative).limit(1)):continue
         try:path.unlink(missing_ok=True);removed+=1
         except OSError:remaining.add(relative)
     _store_journal(journal,remaining)

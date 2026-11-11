@@ -1,4 +1,4 @@
-"""Editable AGV items with optional grouping, retaining the original template content."""
+"""AGV categories and transactions with their related requirements."""
 from uuid import uuid4
 from app.models import Template, TemplateRow
 
@@ -450,7 +450,7 @@ DEFAULT_CONTENT = [('启动准备',
 
 
 def seed_default_template(db):
-    template = Template(name='AGV 标准实施模板', note='工作、车辆环节、资料与物品可自由拆分子事项，可按项目选择可选内容')
+    template = Template(name='AGV 标准实施模板', note='按分类管理事务，在事务内配置参考资料、提交要求、采购物品和车辆执行范围')
     db.add(template)
     db.flush()
     for index, (title, rows) in enumerate(DEFAULT_CONTENT):
@@ -460,6 +460,12 @@ def seed_default_template(db):
         for position, fields in enumerate(rows):
             fields = {**fields, 'checks': [{**c, 'id': str(uuid4())} for c in fields.get('checks', [])],
                       'files': [{**f, 'id': str(uuid4())} for f in fields.get('files', [])]}
+            if fields['kind'] == 'item':
+                fields['purchases'] = [{'id': str(uuid4()), 'name': fields['name'], 'spec': fields.get('spec', ''),
+                                        'quantity': fields.get('quantity', 1), 'unit': fields.get('unit', '件'), 'note': fields.get('note', '')}]
+            if fields['kind'] == 'step':
+                fields['per_vehicle'] = True
+            fields['kind'] = 'work'
             db.add(TemplateRow(template_id=template.id, parent_id=chapter.id, sort_order=position, **fields))
     db.flush()
     return template

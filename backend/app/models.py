@@ -42,6 +42,7 @@ class ProjectStep(Record, Base):
     number = Column(String(50), nullable=False, default='')
     note = Column(Text, nullable=False, default='')
     checks = Column(JSON, nullable=False, default=list)
+    reference_docs = Column(JSON, nullable=False, default=list)
     sort_order = Column(Integer, nullable=False, default=0)
 class Vehicle(Record, Base):
     __tablename__ = 'vehicles'
@@ -75,6 +76,7 @@ class WorkItem(Record, Base):
     chapter = Column(String(500), nullable=False, default='')
     number = Column(String(50), nullable=False, default='')
     checks = Column(JSON, nullable=False, default=list)
+    reference_docs = Column(JSON, nullable=False, default=list)
     name = Column(String(500), nullable=False)
     note = Column(Text, nullable=False, default='')
     done = Column(Boolean, nullable=False, default=False)
@@ -98,6 +100,7 @@ class Document(Record, Base):
     number = Column(String(50), nullable=False, default='')
     code = Column(String(100), nullable=False, default='')
     template_no = Column(String(100), nullable=False, default='')
+    blank_file_id = Column(String(36), ForeignKey('files.id', ondelete='SET NULL'), nullable=True)
     rule_key = Column(String(100), nullable=False, default='')
     required = Column(Boolean, nullable=False, default=True)
     scope = Column(String(20), nullable=False, default='project')
@@ -109,6 +112,8 @@ class Document(Record, Base):
 class Item(Record, Base):
     __tablename__ = 'items'
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    work_id = Column(String(36), ForeignKey('work_items.id', ondelete='SET NULL'), nullable=True, index=True)
+    step_id = Column(String(36), ForeignKey('project_steps.id', ondelete='SET NULL'), nullable=True, index=True)
     name = Column(String(500), nullable=False)
     chapter = Column(String(500), nullable=False, default='')
     number = Column(String(50), nullable=False, default='')
@@ -170,10 +175,20 @@ class TemplateRow(Record, Base):
     per_vehicle = Column(Boolean, nullable=False, default=False)
     checks = Column(JSON, nullable=False, default=list)
     files = Column(JSON, nullable=False, default=list)
+    reference_docs = Column(JSON, nullable=False, default=list)
+    purchases = Column(JSON, nullable=False, default=list)
     spec = Column(String(500), nullable=False, default='')
     quantity = Column(Float, nullable=False, default=1)
     unit = Column(String(50), nullable=False, default='件')
     sort_order = Column(Integer, nullable=False, default=0)
+class TemplateAsset(Record, Base):
+    __tablename__ = 'template_assets'
+    template_id = Column(String(36), ForeignKey('templates.id', ondelete='CASCADE'), nullable=False, index=True)
+    filename = Column(String(500), nullable=False)
+    size = Column(Integer, nullable=False)
+    mime = Column(String(200), nullable=False, default='application/octet-stream')
+    sha256 = Column(String(64), nullable=False, default='')
+    storage_path = Column(Text, nullable=False)
 class VehicleType(Record, Base):
     __tablename__ = 'vehicle_types'
     name = Column(String(200), nullable=False, unique=True)

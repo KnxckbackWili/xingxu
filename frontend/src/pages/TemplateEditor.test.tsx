@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { Modal, message } from "antd";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, patch, post, put, remove } from "../api/client";
+import { ApiError, api, patch, post, put, remove } from "../api/client";
 import { TemplateEditor } from "./TemplateEditor";
 vi.mock("../api/client", async () => ({
   ...(await vi.importActual<any>("../api/client")),
@@ -28,11 +28,13 @@ const rows = [
     kind: "chapter",
     name: "实施准备",
     number: "1",
+    note: "现场准备",
     parent_id: null,
     sort_order: 0,
   },
   {
     id: "work",
+    template_id: "template-1",
     kind: "work",
     name: "勘察现场",
     number: "1.1",
@@ -43,9 +45,12 @@ const rows = [
     note: "核对现场尺寸",
     checks: [],
     files: [],
+    reference_docs: [],
+    purchases: [],
   },
   {
     id: "step",
+    template_id: "template-1",
     kind: "work",
     name: "单车调试",
     number: "1.2",
@@ -54,44 +59,43 @@ const rows = [
     per_vehicle: true,
     optional: false,
     note: "",
-    checks: [],
+    checks: [
+      {
+        id: "check1",
+        name: "激光精度",
+        description: "",
+        required: true,
+        safety: false,
+      },
+    ],
     files: [],
+    reference_docs: [],
+    purchases: [],
   },
   {
-    id: "doc",
-    kind: "document",
-    name: "调试资料",
-    number: "1.2.1",
-    parent_id: "step",
-    sort_order: 0,
-    optional: false,
+    id: "other-group",
+    kind: "chapter",
+    name: "交付",
+    number: "2",
     note: "",
-    files: [],
-  },
-  {
-    id: "item",
-    kind: "item",
-    name: "标定工具",
-    number: "1.2.1.1",
-    parent_id: "doc",
-    sort_order: 0,
-    quantity: 1,
-    unit: "套",
-    note: "",
-    files: [],
+    parent_id: null,
+    sort_order: 1,
   },
   {
     id: "other",
+    template_id: "template-1",
     kind: "work",
     name: "交付验收",
-    number: "2",
-    parent_id: null,
-    sort_order: 1,
+    number: "2.1",
+    parent_id: "other-group",
+    sort_order: 0,
     per_vehicle: false,
     optional: false,
     note: "",
     checks: [],
     files: [],
+    reference_docs: [],
+    purchases: [],
   },
 ];
 beforeEach(() => {
@@ -130,77 +134,82 @@ function mountEditor(search = "") {
   );
   return { ...render(<RouterProvider router={router} />), router };
 }
-const select = (name: string) =>
-  screen.getByRole("button", { name: `选择事项 ${name}` });
+const transaction = (name: string) =>
+  screen.getByRole("button", { name: `选择事务 ${name}` });
+const category = (name: string) =>
+  screen.getByRole("button", { name: `选择分类 ${name}` });
 
-describe("模板大纲与内容工作台", () => {
-  it("默认选中第一件工作，主页面直接编辑，无需打开抽屉", async () => {
+describe("分类与事务模板工作台", () => {
+  it("只呈现分类与事务，默认选中第一件事务配置", async () => {
     mountEditor();
     expect(
-      await screen.findByRole("textbox", { name: "事项名称" }),
+      await screen.findByRole("textbox", { name: "事务名称" }),
     ).toHaveValue("勘察现场");
-    expect(select("1.1 勘察现场")).toHaveAttribute("aria-current", "true");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(transaction("1.1 勘察现场")).toHaveAttribute("aria-current", "true");
+    expect(category("1 实施准备")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /编辑.*详情/ }),
+      screen.queryByRole("button", {
+        name: /添加子事项|新增其他内容|提升一级/,
+      }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "新增事项" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "新增分类" })).toHaveLength(1);
   });
-  it("点击名称直接切换事项，不进入重命名", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    await screen.findByRole("textbox", { name: "事项名称" });
-    await user.click(select("1.2 单车调试"));
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
-      "单车调试",
-    );
-  });
-  it("链接可直接定位深层事项", async () => {
-    mountEditor("?item=doc");
+  it("旧链接指向不存在的内容时回到有效事务", async () => {
+    mountEditor("?item=removed-old-row");
     expect(
-      await screen.findByRole("textbox", { name: "事项名称" }),
-    ).toHaveValue("调试资料");
+      await screen.findByRole("textbox", { name: "事务名称" }),
+    ).toHaveValue("勘察现场");
   });
-  it("折叠整棵子树时保留当前编辑内容", async () => {
+  it("空模板先新建分类，创建后显示下一步新增事务", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api).mockResolvedValue({ template, rows: [] });
+    vi.mocked(post).mockImplementation(async (_path, payload: any) => {
+      vi.mocked(api).mockResolvedValue({
+        template,
+        rows: [{ ...payload, number: "1", note: "", sort_order: 0 }],
+      });
+      return payload;
+    });
+    mountEditor();
+    await user.click(await screen.findByRole("button", { name: "新增分类" }));
+    const dialog = screen.getByRole("dialog", { name: "新增分类" });
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "新增名称" }),
+      "现场调试",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "添 加" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/templates/template-1/rows",
+        expect.objectContaining({
+          kind: "chapter",
+          parent_id: null,
+          name: "现场调试",
+        }),
+      ),
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "分类名称" }),
+    ).toHaveValue("现场调试");
+    expect(
+      screen.getByText("分类已建好，接下来添加第一个事务。"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "分类中的事务" })).getByRole(
+        "button",
+        { name: /新增事务$/ },
+      ),
+    ).toBeInTheDocument();
+  });
+  it("分类内直接新增事务，不出现类型或上级层级选择器", async () => {
     const user = userEvent.setup();
     mountEditor();
-    await screen.findByRole("textbox", { name: "事项名称" });
     await user.click(
-      screen.getByRole("button", { name: "收起子事项 单车调试" }),
+      await screen.findByRole("button", { name: "在实施准备中新增事务" }),
     );
-    expect(
-      screen.queryByRole("button", { name: "选择事项 1.2.1.1 标定工具" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
-      "勘察现场",
-    );
-    await user.click(
-      screen.getByRole("button", { name: "展开子事项 单车调试" }),
-    );
-    expect(select("1.2.1.1 标定工具")).toBeInTheDocument();
-  });
-  it("搜索深层内容仍显示完整上级路径", async () => {
-    mountEditor();
-    fireEvent.change(
-      await screen.findByRole("textbox", { name: "查找模板内容" }),
-      { target: { value: "标定工具" } },
-    );
-    for (const name of [
-      "1 实施准备",
-      "1.2 单车调试",
-      "1.2.1 调试资料",
-      "1.2.1.1 标定工具",
-    ])
-      expect(select(name)).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "选择事项 2 交付验收" }),
-    ).not.toBeInTheDocument();
-  });
-  it("新建直接填名称和执行方式，不要求先选类型", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    await user.click(await screen.findByRole("button", { name: "新增事项" }));
-    const dialog = screen.getByRole("dialog", { name: "新增事项" });
+    const dialog = screen.getByRole("dialog", { name: "新增事务" });
     expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
     await user.type(
       within(dialog).getByRole("textbox", { name: "新增名称" }),
@@ -216,195 +225,177 @@ describe("模板大纲与内容工作台", () => {
         expect.objectContaining({
           kind: "work",
           name: "参数核对",
-          parent_id: null,
+          parent_id: "group",
           per_vehicle: true,
         }),
       ),
     );
   });
-  it.each(rows.slice(1, 5))(
-    "$name 可直接拆子事项并继承每车范围",
-    async (parent) => {
-      const user = userEvent.setup();
-      mountEditor();
-      await user.click(
-        await screen.findByRole("button", {
-          name: `给${parent.name}添加子事项`,
-        }),
-      );
-      const dialog = screen.getByRole("dialog", { name: "新增子事项" });
-      await user.type(
-        within(dialog).getByRole("textbox", { name: "新增名称" }),
-        "复核要求",
-      );
-      await user.click(within(dialog).getByRole("button", { name: "添 加" }));
-      await waitFor(() =>
-        expect(post).toHaveBeenCalledWith(
-          "/templates/template-1/rows",
-          expect.objectContaining({
-            kind: "work",
-            name: "复核要求",
-            parent_id: parent.id,
-            per_vehicle: Boolean(parent.per_vehicle),
-          }),
-        ),
-      );
-    },
-  );
-  it("次要入口添加资料清单，与事项内单份资料区分", async () => {
+  it("分类名称和说明一次保存，并列出该分类内事务", async () => {
     const user = userEvent.setup();
     mountEditor();
-    await user.click(
-      await screen.findByRole("button", { name: "新增其他内容" }),
-    );
-    await user.click(await screen.findByText("新增资料清单"));
-    const dialog = screen.getByRole("dialog", { name: "新增资料清单" });
-    await user.type(
-      within(dialog).getByRole("textbox", { name: "新增名称" }),
-      "交付清单",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "添 加" }));
+    await screen.findByRole("textbox", { name: "事务名称" });
+    await user.click(category("1 实施准备"));
+    fireEvent.change(screen.getByRole("textbox", { name: "分类名称" }), {
+      target: { value: "入场准备" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "分类说明" }), {
+      target: { value: "施工前核对" },
+    });
+    const list = screen.getByRole("region", { name: "分类中的事务" });
+    expect(within(list).getByText("勘察现场")).toBeInTheDocument();
+    expect(within(list).queryByText("交付验收")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "保存分类" }));
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith(
-        "/templates/template-1/rows",
-        expect.objectContaining({ kind: "document", name: "交付清单" }),
-      ),
-    );
-  });
-  it("切换时可取消离开，草稿随后一次保存并比较原值", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    const input = await screen.findByRole("textbox", { name: "事项名称" });
-    fireEvent.change(input, { target: { value: "现场尺寸复核" } });
-    await user.click(select("1.2 单车调试"));
-    expect(
-      await screen.findByRole("dialog", { name: "这件事项还有未保存的修改" }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "继续编辑" }));
-    expect(input).toHaveValue("现场尺寸复核");
-    await user.click(screen.getByRole("button", { name: "保存修改" }));
-    await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith("/templates/template-1/rows/work", {
-        name: { from: "勘察现场", to: "现场尺寸复核" },
+      expect(patch).toHaveBeenCalledWith("/templates/template-1/rows/group", {
+        name: { from: "实施准备", to: "入场准备" },
+        note: { from: "现场准备", to: "施工前核对" },
       }),
     );
   });
-  it("放弃后可切换，未修改服务端", async () => {
+  it("分类编辑冲突保留草稿，按最新原值重试", async () => {
+    const user = userEvent.setup();
+    mountEditor("?item=group");
+    fireEvent.change(await screen.findByRole("textbox", { name: "分类名称" }), {
+      target: { value: "我的分类" },
+    });
+    vi.mocked(patch)
+      .mockRejectedValueOnce(
+        new ApiError(409, { field: "name", current: "同事分类" }),
+      )
+      .mockResolvedValue({});
+    await user.click(screen.getByRole("button", { name: "保存分类" }));
+    await user.click(
+      await screen.findByRole("button", { name: "保留我的修改" }),
+    );
+    await waitFor(() =>
+      expect(patch).toHaveBeenLastCalledWith(
+        "/templates/template-1/rows/group",
+        { name: { from: "同事分类", to: "我的分类" } },
+      ),
+    );
+  });
+  it("分类折叠不丢失当前事务配置，搜索内容可展开定位分类", async () => {
     const user = userEvent.setup();
     mountEditor();
-    fireEvent.change(await screen.findByRole("textbox", { name: "事项名称" }), {
-      target: { value: "草稿" },
+    await screen.findByRole("textbox", { name: "事务名称" });
+    await user.click(screen.getByRole("button", { name: "收起分类 实施准备" }));
+    expect(
+      screen.queryByRole("button", { name: "选择事务 1.2 单车调试" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "事务名称" })).toHaveValue(
+      "勘察现场",
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "查找模板内容" }), {
+      target: { value: "激光精度" },
     });
-    await user.click(select("1.2 单车调试"));
-    await user.click(await screen.findByRole("button", { name: "放弃并继续" }));
+    expect(category("1 实施准备")).toBeInTheDocument();
+    expect(transaction("1.2 单车调试")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "选择分类 2 交付" }),
+    ).not.toBeInTheDocument();
+  });
+  it("事务只能在当前分类中上下移动", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(
+      await screen.findByRole("button", { name: "单车调试操作" }),
+    );
+    expect(screen.queryByText("提升一级")).not.toBeInTheDocument();
+    expect(screen.queryByText("新增子事项")).not.toBeInTheDocument();
+    await user.click(await screen.findByText("上移"));
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
-        "单车调试",
-      ),
+      expect(put).toHaveBeenCalledWith("/templates/template-1/rows/order", {
+        ids: ["group", "step", "work", "other-group", "other"],
+      }),
+    );
+  });
+  it("分类移动保留分类中的事务", async () => {
+    const user = userEvent.setup();
+    mountEditor();
+    await user.click(await screen.findByRole("button", { name: "交付操作" }));
+    await user.click(await screen.findByText("上移"));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/templates/template-1/rows/order", {
+        ids: ["other-group", "work", "step", "group", "other"],
+      }),
+    );
+  });
+  it("分类草稿切换前受保护，取消后仍可编辑", async () => {
+    const user = userEvent.setup();
+    mountEditor("?item=group");
+    fireEvent.change(await screen.findByRole("textbox", { name: "分类名称" }), {
+      target: { value: "未保存分类" },
+    });
+    await user.click(transaction("1.2 单车调试"));
+    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(screen.getByRole("textbox", { name: "分类名称" })).toHaveValue(
+      "未保存分类",
     );
     expect(patch).not.toHaveBeenCalled();
   });
-  it("通过导航离开前保护草稿", async () => {
+  it("事务草稿放弃后可以切换分类", async () => {
     const user = userEvent.setup();
     mountEditor();
-    fireEvent.change(await screen.findByRole("textbox", { name: "事项名称" }), {
-      target: { value: "草稿" },
+    fireEvent.change(await screen.findByRole("textbox", { name: "事务名称" }), {
+      target: { value: "事务草稿" },
     });
-    await user.click(screen.getByRole("link", { name: /模板$/ }));
-    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
-    expect(screen.queryByText("模板列表")).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
-      "草稿",
-    );
+    await user.click(category("2 交付"));
+    await user.click(await screen.findByRole("button", { name: "放弃并继续" }));
+    expect(
+      await screen.findByRole("textbox", { name: "分类名称" }),
+    ).toHaveValue("交付");
+    expect(patch).not.toHaveBeenCalled();
   });
-  it("编辑中跳到本页资料区域不触发离开确认或清空草稿", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    fireEvent.change(await screen.findByRole("textbox", { name: "事项名称" }), {
-      target: { value: "还在编辑的名称" },
-    });
-    await user.click(screen.getByRole("link", { name: /要交的资料/ }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
-      "还在编辑的名称",
-    );
-  });
-  it("浏览器后退同样保护草稿，取消后留在编辑器", async () => {
+  it("浏览器后退保护事务草稿，确认放弃才离开", async () => {
     const user = userEvent.setup();
     const { router } = mountEditor();
-    fireEvent.change(await screen.findByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(await screen.findByRole("textbox", { name: "事务名称" }), {
       target: { value: "后退前的草稿" },
     });
     await act(async () => {
       await router.navigate(-1);
     });
     await user.click(await screen.findByRole("button", { name: "继续编辑" }));
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "事务名称" })).toHaveValue(
       "后退前的草稿",
     );
-    expect(screen.queryByText("模板列表")).not.toBeInTheDocument();
     await act(async () => {
       await router.navigate(-1);
     });
     await user.click(await screen.findByRole("button", { name: "放弃并继续" }));
     expect(await screen.findByText("模板列表")).toBeInTheDocument();
   });
-  it("浏览器关闭事件提醒未保存修改", async () => {
-    mountEditor();
-    fireEvent.change(await screen.findByRole("textbox", { name: "事项名称" }), {
+  it("浏览器关闭提醒未保存分类修改", async () => {
+    mountEditor("?item=group");
+    fireEvent.change(await screen.findByRole("textbox", { name: "分类名称" }), {
       target: { value: "草稿" },
     });
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
   });
-  it("同级上移保留其他父项及后代", async () => {
+  it("删除分类说明包含事务的影响并支持撤销", async () => {
     const user = userEvent.setup();
     mountEditor();
     await user.click(
-      await screen.findByRole("button", { name: "单车调试操作" }),
-    );
-    await user.click(await screen.findByText("上移"));
-    await waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/templates/template-1/rows/order", {
-        ids: ["group", "step", "work", "doc", "item", "other"],
-      }),
-    );
-  });
-  it("提升一级携带原上级作并发比较", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    await user.click(
-      await screen.findByRole("button", { name: "调试资料操作" }),
-    );
-    await user.click(await screen.findByText("提升一级"));
-    await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith("/templates/template-1/rows/doc", {
-        parent_id: { from: "step", to: "group" },
-      }),
-    );
-  });
-  it("删除父项说明后代影响，删除后可撤销", async () => {
-    const user = userEvent.setup();
-    mountEditor();
-    await user.click(
-      await screen.findByRole("button", { name: "单车调试操作" }),
+      await screen.findByRole("button", { name: "实施准备操作" }),
     );
     await user.click(await screen.findByText("删除"));
     expect(
-      await screen.findByText(/下面的 2 个子事项也会一起删除/),
+      await screen.findByText(/分类中的 2 个事务也会一起删除/),
     ).toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "删 除" }),
     );
     await waitFor(() =>
-      expect(remove).toHaveBeenCalledWith("/templates/template-1/rows/step"),
+      expect(remove).toHaveBeenCalledWith("/templates/template-1/rows/group"),
     );
     await user.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith(
-        "/templates/template-1/rows/step/restore",
+        "/templates/template-1/rows/group/restore",
       ),
     );
   });

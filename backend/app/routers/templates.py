@@ -25,11 +25,12 @@ router = APIRouter(prefix="/api/templates", tags=["模板"])
 KINDS = {"work": "工作", "document": "资料", "step": "车辆环节", "item": "物品"}
 COLS = {"work": [("stage", "阶段"), ("name", "工作项")], "document": [("name", "资料名称")], "step": [("name", "环节名称")], "item": [("name", "名称"), ("spec", "规格"), ("quantity", "数量"), ("unit", "单位")]}
 ROW_FIELDS = {"kind", "stage", "name", "spec", "quantity", "unit", "sort_order", "parent_id",
-              "note", "optional", "per_vehicle", "checks", "files"}
+              "note", "optional", "per_vehicle", "checks", "files", "reference_docs", "purchases"}
 TREE_COLUMNS = [("number", "编号"), ("parent_number", "上级编号"), ("kind", "类型"), ("name", "名称"),
                 ("stage", "阶段"), ("note", "说明"), ("optional", "可选"), ("per_vehicle", "每台车"),
                 ("spec", "规格"), ("quantity", "数量"), ("unit", "单位"),
-                ("checks", "检查点JSON"), ("files", "资料JSON")]
+                ("checks", "检查点JSON"), ("files", "资料JSON"),
+                ("reference_docs", "参考资料JSON"), ("purchases", "采购物品JSON")]
 
 
 def get_template(db, tid, *, lock=False, deleted=False):
@@ -218,6 +219,8 @@ def _insert_tree(db, template, rows, user):
         if not ready:
             raise HTTPException(422, "事项结构无效")
         for fields in ready:
+            from app.services.template_assets import validate_asset_links
+            validate_asset_links(db, template.id, fields)
             db.add(TemplateRow(template_id=template.id, created_by=user.id, **fields))
             db.flush()
             inserted.add(fields["id"])
@@ -234,15 +237,42 @@ async def import_template(preview: bool = True, name: str = Form(""), file: Uplo
         template_name = name.strip() or str(wb.properties.title or (file.filename or "导入模板").rsplit(".", 1)[0])[:200]
     finally:
         wb.close()
+    from app.models import TemplateAsset
+    from app.routers.files import file_path
+    from app.services.template_assets import copy_asset
+    asset_ids = {entry['asset_id'] for row in rows for entry in row.get('reference_docs', [])}
+    asset_ids.update(entry['blank_asset_id'] for row in rows for entry in row.get('files', []) if entry.get('blank_asset_id'))
+    source_assets = {}
+    for aid in sorted(asset_ids):
+        asset = db.get(TemplateAsset, aid)
+        source_template = db.get(Template, asset.template_id) if asset else None
+        if not asset or asset.deleted_at or not source_template or source_template.deleted_at or not file_path(asset).is_file():
+            errors.append({'row': 0, 'message': '工作簿引用的资料库文件不存在或已删除，请在来源系统恢复文件后重新导入', 'asset_id': aid})
+        else:
+            source_assets[aid] = asset
     result = {"creates": len(rows), "updates": 0, "errors": errors, "name": template_name, "sample": rows[:8]}
     if preview:
         return result
     if errors:
         raise HTTPException(422, {"message": "导入失败，未写入任何内容", **result})
+    for source_tid in sorted({asset.template_id for asset in source_assets.values()}):
+        get_template(db, source_tid, lock=True)
     recheck_user(db, user)
+    # Locking the source templates prevents an asset disappearing during the copy.
+    for asset in source_assets.values():
+        db.refresh(asset)
+        if asset.deleted_at:
+            raise HTTPException(409, '来源文件已删除，请重新预览导入')
     template = Template(id=str(uuid4()), name=template_name, created_by=user.id)
     db.add(template)
     db.flush()
+    mapped = {aid: copy_asset(db, asset, user, template_id=template.id).id for aid, asset in source_assets.items()}
+    for row in rows:
+        for entry in row.get('reference_docs', []):
+            entry['asset_id'] = mapped[entry['asset_id']]
+        for entry in row.get('files', []):
+            if entry.get('blank_asset_id'):
+                entry['blank_asset_id'] = mapped[entry['blank_asset_id']]
     _insert_tree(db, template, rows, user)
     add_log(db, user, None, "templates", template, "import")
     commit(db)
@@ -301,6 +331,10 @@ def copy_template(tid: str, user: User = Depends(get_current_user), db: Session 
     db.flush()
     rows = active_rows(db, tid)
     ids = {row.id: str(uuid4()) for row in rows}
+    from app.models import TemplateAsset
+    from app.services.template_assets import copy_asset
+    asset_ids = {a.id: copy_asset(db, a, user, template_id=target.id).id
+                 for a in db.query(TemplateAsset).filter_by(template_id=tid, deleted_at=None).all()}
     copies = []
     for row in rows:
         fields = deepcopy({field: getattr(row, field) for field in ROW_FIELDS})
@@ -308,6 +342,11 @@ def copy_template(tid: str, user: User = Depends(get_current_user), db: Session 
         for field in NESTED_FIELDS:
             for entry in fields[field]:
                 entry['id'] = str(uuid4())
+        for entry in fields['reference_docs']:
+            entry['asset_id'] = asset_ids[entry['asset_id']]
+        for entry in fields['files']:
+            if entry.get('blank_asset_id'):
+                entry['blank_asset_id'] = asset_ids[entry['blank_asset_id']]
         copies.append(fields)
     _insert_tree(db, target, copies, user)
     add_log(db, user, None, "templates", target, "create")

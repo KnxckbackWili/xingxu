@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { TemplateItemEditor } from "./TemplateItemEditor";
+vi.mock("../api/client", async (original) => ({
+  ...await original<typeof import("../api/client")>(), api: vi.fn(),
+}));
 const check = {
   id: "check-1",
   name: "检查急停",
@@ -20,6 +23,7 @@ const file = {
 };
 const item = {
   id: "work-1",
+  template_id: "template-1",
   name: "单车调试",
   note: "",
   kind: "work",
@@ -44,17 +48,58 @@ beforeEach(() =>
     value: true,
   }),
 );
-describe("整件事项编辑", () => {
+describe("整件事务编辑", () => {
+  it("同一事务同时关联可查看文件、提交要求和多个采购物品，保存时各自归属清楚", async () => {
+    vi.mocked(api).mockResolvedValue([{ id: "asset-1", filename: "安装指导.pdf" }]);
+    const p = props();
+    render(<TemplateItemEditor {...p} />);
+    expect(screen.queryByRole("button", { name: "添加子事项" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^可查看资料/ }));
+    fireEvent.click(screen.getByRole("button", { name: /选择资料/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "安装指导.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: /使用所选资料/ }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "参考资料说明 1" }), { target: { value: "安装前先核对接线" } });
+    fireEvent.click(screen.getByRole("tab", { name: /^采购物品/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "需要采购物品" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "采购物品名称 1" }), { target: { value: "膨胀螺栓" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "采购数量 1" }), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: /添加采购物品/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "采购物品名称 2" }), { target: { value: "电缆" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "采购单位 2" }), { target: { value: "米" } });
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑资料 1" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "资料说明 1" }), { target: { value: "附安装照片" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(p.onSave).toHaveBeenCalledTimes(1));
+    expect(p.onSave.mock.calls[0][0]).toMatchObject({
+      reference_docs: { from: [], to: [{ asset_id: "asset-1", name: "安装指导.pdf", note: "安装前先核对接线" }] },
+      files: { from: [file], to: [{ ...file, note: "附安装照片" }] },
+      purchases: { from: [], to: [{ name: "膨胀螺栓", quantity: 20, unit: "件" }, { name: "电缆", quantity: 1, unit: "米" }] },
+    });
+  });
+  it("事务可以取消提交要求，确认后保存空清单", async () => {
+    const p = props();
+    render(<TemplateItemEditor {...p} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "需要提交资料" }));
+    expect(p.onSave).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "移除配置" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "需要提交资料" })).not.toBeChecked());
+    fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(p.onSave).toHaveBeenCalledWith({ files: { from: [file], to: [] } }));
+  });
   it("基本字段、检查要点和资料放入同一次保存，原值仍是开始编辑时的快照", async () => {
     const p = props();
     render(<TemplateItemEditor {...p} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "单车调试复核" },
     });
+    fireEvent.click(screen.getByRole("tab", { name: /^检查要点/ }));
     fireEvent.click(screen.getByRole("button", { name: "编辑检查要点 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "检查说明 1" }), {
       target: { value: "每车验证急停" },
     });
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
     fireEvent.click(screen.getByRole("button", { name: "编辑资料 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "资料说明 1" }), {
       target: { value: "填写车辆序列号" },
@@ -78,19 +123,19 @@ describe("整件事项编辑", () => {
   it("保存规范化后的文字立即作为下一次编辑原值，无需等待轮询", async () => {
     const p = props();
     render(<TemplateItemEditor {...p} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "  调试复核  " },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
+      expect(screen.getByRole("textbox", { name: "事务名称" })).toHaveValue(
         "调试复核",
       ),
     );
     expect(p.onSave).toHaveBeenLastCalledWith({
       name: { from: "单车调试", to: "调试复核" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "现场调试复核" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -103,7 +148,7 @@ describe("整件事项编辑", () => {
   it("轮询更新保留草稿和原值，没有触及的字段不会误写", async () => {
     const p = props();
     const { rerender } = render(<TemplateItemEditor {...p} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "我的名称" },
     });
     rerender(
@@ -112,7 +157,7 @@ describe("整件事项编辑", () => {
         row={{ ...item, name: "同事名称", note: "同事说明" }}
       />,
     );
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "事务名称" })).toHaveValue(
       "我的名称",
     );
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -133,11 +178,13 @@ describe("整件事项编辑", () => {
       per_vehicle: false,
     };
     render(<TemplateItemEditor {...p} row={legacy} rows={[legacy]} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
     expect(
       screen.getByRole("button", { name: "编辑资料 1" }),
     ).toHaveTextContent("验收报告");
     expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "加资料" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
+    fireEvent.click(screen.getByRole("button", { name: "添加提交要求" }));
     fireEvent.change(screen.getByRole("textbox", { name: "资料名称 2" }), {
       target: { value: "客户签字单" },
     });
@@ -170,7 +217,7 @@ describe("整件事项编辑", () => {
       per_vehicle: false,
     };
     render(<TemplateItemEditor {...p} row={legacy} rows={[legacy]} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "验收资料包" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -184,10 +231,11 @@ describe("整件事项编辑", () => {
       }),
     );
   });
-  it("每车事项添加资料默认每车一份，完整保存所有要求", async () => {
+  it("每车事务添加资料默认每车一份，完整保存所有要求", async () => {
     const p = props();
     render(<TemplateItemEditor {...p} />);
-    fireEvent.click(screen.getByRole("button", { name: "加资料" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
+    fireEvent.click(screen.getByRole("button", { name: "添加提交要求" }));
     fireEvent.change(screen.getByRole("textbox", { name: "资料名称 2" }), {
       target: { value: "标定报告" },
     });
@@ -213,7 +261,7 @@ describe("整件事项编辑", () => {
       }),
     );
   });
-  it("冲突保留整件事项草稿，用我的只更新冲突字段的原值再重试", async () => {
+  it("冲突保留整件事务草稿，用我的只更新冲突字段的原值再重试", async () => {
     const p = props();
     p.onSave.mockRejectedValueOnce(
       new ApiError(409, {
@@ -223,9 +271,10 @@ describe("整件事项编辑", () => {
       }),
     );
     render(<TemplateItemEditor {...p} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项说明" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "办理说明" }), {
       target: { value: "我的说明" },
     });
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
     fireEvent.click(screen.getByRole("button", { name: "编辑资料 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "资料名称 1" }), {
       target: { value: "我的报告" },
@@ -251,20 +300,20 @@ describe("整件事项编辑", () => {
       new ApiError(409, { field: "name", current: "共同约定名称" }),
     );
     render(<TemplateItemEditor {...p} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "事项名称" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "事务名称" }), {
       target: { value: "我的名称" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "事项说明" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "办理说明" }), {
       target: { value: "保留我的说明" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "采用此项最新内容" }),
     );
-    expect(screen.getByRole("textbox", { name: "事项名称" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "事务名称" })).toHaveValue(
       "共同约定名称",
     );
-    expect(screen.getByRole("textbox", { name: "事项说明" })).toHaveValue(
+    expect(screen.getByRole("textbox", { name: "办理说明" })).toHaveValue(
       "保留我的说明",
     );
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -277,6 +326,7 @@ describe("整件事项编辑", () => {
   it("空资料名和删除清单最后一份资料都不会提交", async () => {
     const p = props();
     render(<TemplateItemEditor {...p} row={{ ...item, kind: "document" }} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^提交资料/ }));
     fireEvent.click(screen.getByRole("button", { name: "编辑资料 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "资料名称 1" }), {
       target: { value: "" },

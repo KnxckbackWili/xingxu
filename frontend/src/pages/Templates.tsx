@@ -20,6 +20,32 @@ import {
   Loading,
   PageTitle,
 } from "../components/Shared";
+function templateCounts(rows: Row[] = []) {
+  return [
+    ["分类", rows.filter((row) => row.kind === "chapter").length],
+    [
+      "事务",
+      rows.filter((row) => row.kind === "work" || row.kind === "step").length,
+    ],
+    [
+      "提交资料",
+      rows.reduce(
+        (count, row) =>
+          count + (row.files?.length || (row.kind === "document" ? 1 : 0)),
+        0,
+      ),
+    ],
+    [
+      "采购物品",
+      rows.reduce(
+        (count, row) =>
+          count + (row.purchases?.length || 0) + (row.kind === "item" ? 1 : 0),
+        0,
+      ),
+    ],
+  ] as const;
+}
+
 export function Templates() {
   const [rows, setRows] = useState<Row[]>([]),
     [loaded, setLoaded] = useState(false),
@@ -39,9 +65,9 @@ export function Templates() {
   return (
     <>
       <PageTitle
-        eyebrow="标准事项"
+        eyebrow="实施模板"
         title="模板"
-        description="把常用事项和子事项留下来，下一个项目直接开始。"
+        description="按分类整理事务，为事务配置资料、采购和执行要求。"
         actions={
           <Button
             type="primary"
@@ -71,26 +97,13 @@ export function Templates() {
                   <ArrowRightOutlined />
                 </h2>
               </Link>
-              <p>{t.note || "按事项安排执行要求、资料和物品。"}</p>
+              <p>
+                {t.note || "分类下安排事务，事务内配置执行要求、资料和采购。"}
+              </p>
               <div className="template-counts">
-                {[
-                  ["step", "每车执行"],
-                  ["work", "项目执行"],
-                  ["document", "资料清单"],
-                  ["item", "物品"],
-                ].map(([k, l]) => (
-                  <span key={k}>
-                    {l}{" "}
-                    <strong>
-                      {t.rows?.filter((r: Row) =>
-                        k === "step"
-                          ? r.kind === "step" ||
-                            (r.kind === "work" && r.per_vehicle)
-                          : k === "work"
-                            ? r.kind === "work" && !r.per_vehicle
-                            : r.kind === k,
-                      ).length || 0}
-                    </strong>
+                {templateCounts(t.rows).map(([label, count]) => (
+                  <span key={label}>
+                    {label} <strong>{count}</strong>
                   </span>
                 ))}
               </div>

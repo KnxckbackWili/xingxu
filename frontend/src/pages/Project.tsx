@@ -294,7 +294,7 @@ export default function ProjectPage({ user }: { user: User }) {
       {error && <Alert type="warning" message={error} />}
       <section className="surface project-surface">
         <nav className="project-tabs">
-          <Link className={kind === "plan" ? "active" : ""} to={`/projects/${id}/plan`}>事项</Link>
+          <Link className={kind === "plan" ? "active" : ""} to={`/projects/${id}/plan`}>事务</Link>
           {kinds.map((k) => (
             <Link
               key={k}

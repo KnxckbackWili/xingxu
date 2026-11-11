@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, Input, InputNumber, Select, Tag } from "antd";
+import { Alert, Button, Checkbox, Input, InputNumber, Select, Tag, Tabs, Switch, Modal } from "antd";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -9,20 +9,22 @@ import {
   PlusOutlined,
   RightOutlined,
 } from "@ant-design/icons";
-import { ApiError } from "../api/client";
+import { ApiError, download } from "../api/client";
 import { labels, uuid, type Row } from "../api/types";
 import "../styles/template-item-editor.css";
+import { TemplateAssetPicker } from "./TemplateAssetPicker";
 
 export type ItemChanges = Record<string, { from: any; to: any }>;
 type Entry = { id: string; name: string; [key: string]: any };
-type ItemDraft = Row & { checks: Entry[]; files: Entry[] };
+type EntryKind = "checks" | "files" | "purchases" | "reference_docs";
+type ItemDraft = Row & Record<EntryKind, Entry[]>;
 type Props = {
   row: Row;
   rows: Row[];
   onSave: (changes: ItemChanges) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
-  onAddChild: () => void;
+  onAddChild?: () => void;
   onDelete: () => void;
   onSelectItem?: (id: string) => void;
 };
@@ -38,6 +40,8 @@ const editable = [
   "spec",
   "checks",
   "files",
+  "reference_docs",
+  "purchases",
 ];
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
@@ -68,6 +72,8 @@ function normalize(row: Row, legacyFileId: string): ItemDraft {
     optional: Boolean(row.optional),
     checks: row.checks || [],
     files: row.files || [],
+    reference_docs: row.reference_docs || [],
+    purchases: row.purchases || [],
   });
   // Earlier documents implied a same-name file. Keep it visible and preserve it
   // when the user adds another file; writes must still compare with raw files: [].
@@ -84,17 +90,6 @@ function normalize(row: Row, legacyFileId: string): ItemDraft {
       },
     ];
   return draft;
-}
-function blockedParents(rows: Row[], root: string) {
-  const ids = new Set([root]);
-  let previous = 0;
-  while (previous !== ids.size) {
-    previous = ids.size;
-    rows.forEach((row) => {
-      if (ids.has(row.parent_id)) ids.add(row.id);
-    });
-  }
-  return ids;
 }
 function describe(value: any): ReactNode {
   if (Array.isArray(value))
@@ -144,9 +139,7 @@ export function TemplateItemEditor({
   onSave,
   onDirtyChange,
   onBusyChange,
-  onAddChild,
   onDelete,
-  onSelectItem,
 }: Props) {
   const legacyId = useRef(uuid());
   const implicitFile = useRef(
@@ -169,7 +162,20 @@ export function TemplateItemEditor({
   }>();
   const [openCheck, setOpenCheck] = useState<string>();
   const [openFile, setOpenFile] = useState<string>();
+  const [openPurchase, setOpenPurchase] = useState<string>();
+  const [assetPicker, setAssetPicker] = useState<{ kind: "reference" | "blank"; entryId?: string }>();
   const [online, setOnline] = useState(navigator.onLine);
+  const editorElement = useRef<HTMLElement>(null);
+  const saveToolbar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const toolbar = saveToolbar.current;
+    if (!toolbar) return;
+    const updateHeight = () => editorElement.current?.style.setProperty("--item-save-height", `${toolbar.offsetHeight}px`);
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(toolbar);
+    updateHeight();
+    return () => observer.disconnect();
+  }, []);
   const latest = useRef(row);
   latest.current = row;
   const callbacks = useRef({ onDirtyChange, onBusyChange });
@@ -215,7 +221,7 @@ export function TemplateItemEditor({
   };
   const field = (key: string, value: any) => change({ ...draft, [key]: value });
   const entryChange = (
-    kind: "checks" | "files",
+    kind: EntryKind,
     id: string,
     changes: Record<string, any>,
   ) =>
@@ -225,12 +231,14 @@ export function TemplateItemEditor({
         entry.id === id ? { ...entry, ...changes } : entry,
       ),
     );
-  const addEntry = (kind: "checks" | "files") => {
+  const addEntry = (kind: EntryKind) => {
     const id = uuid();
     const entry =
       kind === "checks"
         ? { id, name: "", description: "", required: true, safety: false }
-        : {
+        : kind === "purchases"
+          ? { id, name: "", spec: "", quantity: 1, unit: "件", note: "" }
+          : {
             id,
             name: "",
             code: "",
@@ -240,10 +248,10 @@ export function TemplateItemEditor({
             note: "",
           };
     field(kind, [...draft[kind], entry]);
-    (kind === "checks" ? setOpenCheck : setOpenFile)(id);
+    (kind === "checks" ? setOpenCheck : kind === "purchases" ? setOpenPurchase : setOpenFile)(id);
   };
   const moveEntry = (
-    kind: "checks" | "files",
+    kind: EntryKind,
     index: number,
     offset: number,
   ) => {
@@ -272,7 +280,11 @@ export function TemplateItemEditor({
       return;
     }
     if (!draft.name.trim()) {
-      setError("请填写事项名称。");
+      setError("请填写事务名称。");
+      return;
+    }
+    if (draft.reference_docs.some((entry) => !entry.name.trim())) {
+      setError("请填写参考资料名称。");
       return;
     }
     if (draft.checks.some((entry) => !entry.name.trim())) {
@@ -281,6 +293,10 @@ export function TemplateItemEditor({
     }
     if (draft.files.some((entry) => !entry.name.trim())) {
       setError("请填写每份资料的名称。");
+      return;
+    }
+    if (draft.purchases.some((entry) => !entry.name.trim() || entry.quantity == null || !Number.isFinite(entry.quantity) || entry.quantity < 0 || !entry.unit.trim())) {
+      setError("请填写采购物品的名称、单位和有效数量。");
       return;
     }
     if (draft.kind === "document" && !draft.files.length) {
@@ -302,7 +318,7 @@ export function TemplateItemEditor({
         changes[key] = {
           from:
             fromRow[key] === undefined
-              ? key === "checks" || key === "files"
+              ? ["checks", "files", "reference_docs", "purchases"].includes(key)
                 ? []
                 : baseline.current[key]
               : fromRow[key],
@@ -379,19 +395,18 @@ export function TemplateItemEditor({
     void save(original.current);
   };
   const work = draft.kind === "work" || draft.kind === "step";
-  const excluded = blockedParents(rows, row.id);
-  const children = rows.filter((item) => item.parent_id === row.id);
-  const typeLabel =
-    draft.kind === "chapter"
-      ? "分组"
-      : draft.kind === "document"
-        ? "资料清单"
-        : draft.kind === "item"
-          ? "物品"
-          : "事项";
   const sectionId = (kind: string) => `item-${row.id}-${kind}`;
-  const entryActions = (kind: "checks" | "files", index: number) => {
-    const name = kind === "checks" ? "检查要点" : "资料";
+  const toggleEntries = (kind: "files" | "purchases", enabled: boolean) => {
+    if (enabled) { addEntry(kind); return; }
+    Modal.confirm({
+      title: kind === "files" ? "此事务不再要求提交资料？" : "此事务不再需要采购物品？",
+      content: "将从当前草稿移除这组配置，保存后生效。已创建的项目不受影响。",
+      okText: "移除配置", cancelText: "保留", okButtonProps: { danger: true },
+      onOk: () => field(kind, []),
+    });
+  };
+  const entryActions = (kind: EntryKind, index: number) => {
+    const name = kind === "checks" ? "检查要点" : kind === "purchases" ? "采购物品" : "资料";
     return (
       <div className="item-entry-actions">
         <Button
@@ -426,7 +441,7 @@ export function TemplateItemEditor({
   };
   const requirements = (kind: "checks" | "files") => {
     const checking = kind === "checks",
-      title = checking ? "检查要点" : "要交的资料";
+      title = checking ? "检查要点" : "需要提交资料";
     const open = checking ? openCheck : openFile,
       setOpen = checking ? setOpenCheck : setOpenFile;
     return (
@@ -438,22 +453,23 @@ export function TemplateItemEditor({
         <div className="item-section-heading">
           <h3>
             {title}
-            <span>{draft[kind].length}</span>
+            {!checking && <Switch aria-label="需要提交资料" checked={Boolean(draft.files.length)} disabled={busy} onChange={(enabled) => toggleEntries("files", enabled)} />}
+            {checking && <span>{draft[kind].length}</span>}
           </h3>
           <Button
-            aria-label={checking ? "加检查要点" : "加资料"}
+            aria-label={checking ? "加检查要点" : "添加提交要求"}
             icon={<PlusOutlined />}
             disabled={busy}
             onClick={() => addEntry(kind)}
           >
-            {checking ? "加检查要点" : "加资料"}
+            {checking ? "加检查要点" : "添加提交要求"}
           </Button>
         </div>
         {!draft[kind].length && (
           <p className="item-empty">
             {checking
-              ? "写下这件事的操作要求和检查标准。"
-              : "列出这件事需要提交的文件。"}
+              ? "写下这个事务的操作要求和检查标准。"
+              : "此事务无需提交资料。需要留存成果时，开启后添加文件要求。"}
           </p>
         )}
         <div className="item-entry-list">
@@ -559,6 +575,18 @@ export function TemplateItemEditor({
                           />
                         </label>
                       </div>
+                      <div className="item-field">
+                        <span>空白模板 / 填写样表</span>
+                        <div className="item-blank-template">
+                          <Button disabled={busy} onClick={() => setAssetPicker({ kind: "blank", entryId: entry.id })}>
+                            {entry.blank_asset_id ? "更换文件" : "选择或上传样表"}
+                          </Button>
+                          {entry.blank_asset_id && <>
+                            <Button type="link" onClick={() => download(`/template-assets/${entry.blank_asset_id}`)}>下载样表</Button>
+                            <Button type="text" disabled={busy} onClick={() => entryChange("files", entry.id, { blank_asset_id: null })}>移除</Button>
+                          </>}
+                        </div>
+                      </div>
                       <label className="item-field">
                         <span>提交范围</span>
                         <Select
@@ -628,9 +656,73 @@ export function TemplateItemEditor({
       </section>
     );
   };
+  const references = <section className="item-requirements" aria-label="可查看资料">
+    <div className="item-section-heading">
+      <h3>执行时可查看的资料</h3>
+      <Button icon={<PlusOutlined />} disabled={busy} onClick={() => setAssetPicker({ kind: "reference" })}>选择资料</Button>
+    </div>
+    <p className="item-empty">关联操作指导、图纸或说明书，执行事务时可直接查看。</p>
+    <div className="transaction-reference-list">
+      {draft.reference_docs.map((entry, index) => <div className="transaction-reference" key={entry.id}>
+        <div className="item-reference-heading">
+          <span className="item-entry-index">{index + 1}</span>
+          <Input aria-label={`参考资料名称 ${index + 1}`} value={entry.name} disabled={busy} maxLength={500}
+            onChange={(e) => entryChange("reference_docs", entry.id, { name: e.target.value })} />
+          <Button type="link" onClick={() => download(`/template-assets/${entry.asset_id}?preview=1`)}>查看</Button>
+          <Button type="text" danger icon={<DeleteOutlined />} disabled={busy} aria-label={`移除参考资料 ${index + 1}`}
+            onClick={() => field("reference_docs", draft.reference_docs.filter((value) => value.id !== entry.id))} />
+        </div>
+        <Input.TextArea aria-label={`参考资料说明 ${index + 1}`} value={entry.note} disabled={busy} placeholder="说明何时查看、重点看什么（选填）"
+          maxLength={10000} autoSize={{ minRows: 1, maxRows: 4 }} onChange={(e) => entryChange("reference_docs", entry.id, { note: e.target.value })} />
+      </div>)}
+    </div>
+  </section>;
+  const purchases = <section className="item-requirements" aria-label="采购物品配置">
+    <div className="item-section-heading">
+      <h3>需要采购物品 <Switch aria-label="需要采购物品" checked={Boolean(draft.purchases.length)} disabled={busy}
+        onChange={(enabled) => toggleEntries("purchases", enabled)} /></h3>
+      <Button icon={<PlusOutlined />} disabled={busy} onClick={() => addEntry("purchases")}>添加采购物品</Button>
+    </div>
+    <p className="item-empty">{draft.purchases.length ? "采购数量按整个项目填写，项目中可跟进到货、入库和流转。" : "此事务暂无采购需求。需要采购时，开启后填写物品清单。"}</p>
+    <div className="item-entry-list">
+      {draft.purchases.map((entry, index) => <div key={entry.id} className={`item-entry ${openPurchase === entry.id ? "is-open" : ""}`}>
+        <button type="button" className="item-entry-summary" aria-label={`编辑采购物品 ${index + 1}`} aria-expanded={openPurchase === entry.id}
+          onClick={() => setOpenPurchase(openPurchase === entry.id ? undefined : entry.id)}>
+          <span className="item-entry-index">{index + 1}</span>
+          <span className="item-entry-label"><strong>{entry.name || "填写物品名称"}</strong><small>{entry.quantity} {entry.unit} {entry.spec ? ` · ${entry.spec}` : ""}</small></span>
+          {openPurchase === entry.id ? <DownOutlined /> : <RightOutlined />}
+        </button>
+        {openPurchase === entry.id && <div className="item-entry-form">
+          <label className="item-field"><span>物品名称</span><Input autoFocus={!entry.name} aria-label={`采购物品名称 ${index + 1}`} value={entry.name} maxLength={500} disabled={busy}
+            onChange={(e) => entryChange("purchases", entry.id, { name: e.target.value })} /></label>
+          <div className="item-stock-fields">
+            <label className="item-field"><span>需求数量</span><InputNumber aria-label={`采购数量 ${index + 1}`} value={entry.quantity} min={0} disabled={busy}
+              onChange={(quantity) => entryChange("purchases", entry.id, { quantity })} /></label>
+            <label className="item-field"><span>单位</span><Input aria-label={`采购单位 ${index + 1}`} value={entry.unit} maxLength={50} disabled={busy}
+              onChange={(e) => entryChange("purchases", entry.id, { unit: e.target.value })} /></label>
+            <label className="item-field"><span>规格 / 型号</span><Input aria-label={`采购规格 ${index + 1}`} value={entry.spec} maxLength={500} disabled={busy}
+              onChange={(e) => entryChange("purchases", entry.id, { spec: e.target.value })} /></label>
+          </div>
+          <label className="item-field"><span>采购说明</span><Input.TextArea aria-label={`采购说明 ${index + 1}`} value={entry.note} disabled={busy}
+            maxLength={10000} autoSize={{ minRows: 1, maxRows: 4 }} onChange={(e) => entryChange("purchases", entry.id, { note: e.target.value })} /></label>
+          <div className="item-entry-footer"><span />{entryActions("purchases", index)}</div>
+        </div>}
+      </div>)}
+    </div>
+  </section>;
   return (
-    <section className="template-item-editor" aria-label={`编辑${row.name}`}>
-      <div className="item-save-toolbar">
+    <section ref={editorElement} className="template-item-editor" aria-label={`编辑${row.name}`}>
+      {assetPicker && <TemplateAssetPicker templateId={row.template_id} title={assetPicker.kind === "reference" ? "选择可查看资料" : "选择空白模板 / 填写样表"}
+        multiple={assetPicker.kind === "reference"}
+        selectedIds={assetPicker.kind === "reference" ? draft.reference_docs.map((entry) => entry.asset_id)
+          : draft.files.filter((entry) => entry.id === assetPicker.entryId && entry.blank_asset_id).map((entry) => entry.blank_asset_id)}
+        onCancel={() => setAssetPicker(undefined)} onApply={(assets) => {
+          if (assetPicker.kind === "reference") field("reference_docs", assets.map((asset) => draft.reference_docs.find((entry) => entry.asset_id === asset.id)
+            || { id: uuid(), name: asset.filename, asset_id: asset.id, note: "" }));
+          else if (assetPicker.entryId) entryChange("files", assetPicker.entryId, { blank_asset_id: assets[0]?.id || null });
+          setAssetPicker(undefined);
+        }} />}
+      <div ref={saveToolbar} className="item-save-toolbar">
         <div className="item-save-state" role="status" aria-live="polite">
           {busy ? (
             "正在保存…"
@@ -690,15 +782,15 @@ export function TemplateItemEditor({
       <div className="item-editor-content">
         <div className="item-context">
           <span>{row.number || ""}</span>
-          <Tag>{typeLabel}</Tag>
+          <Tag>事务</Tag>
           {row.chapter && (
             <span className="item-parent-path">{row.chapter}</span>
           )}
         </div>
         <label className="item-field item-name-field">
-          <span>事项名称</span>
+          <span>事务名称</span>
           <Input
-            aria-label="事项名称"
+            aria-label="事务名称"
             value={draft.name}
             maxLength={work && isVehicle(draft) ? 200 : 500}
             disabled={busy}
@@ -728,9 +820,9 @@ export function TemplateItemEditor({
             </label>
           )}
           <label className="item-field item-note-field">
-            <span>事项说明</span>
+            <span>办理说明</span>
             <Input.TextArea
-              aria-label="事项说明"
+              aria-label="办理说明"
               placeholder="说明这件事要做什么"
               value={draft.note}
               autoSize={{ minRows: 1, maxRows: 5 }}
@@ -740,125 +832,33 @@ export function TemplateItemEditor({
             />
           </label>
         </div>
-        {draft.kind === "chapter" && (
-          <p className="item-type-note">
-            这个分组用于整理下面的事项，不单独记录完成状态。
-          </p>
-        )}
-        {draft.kind === "document" && (
-          <p className="item-type-note">
-            在下面统一维护这组要交的文件，每份资料都可以单独设置提交范围。
-          </p>
-        )}
-        {draft.kind === "item" && (
-          <div className="item-stock-fields">
-            <label className="item-field">
-              <span>数量</span>
-              <InputNumber
-                aria-label="物品数量"
-                value={draft.quantity}
-                min={0}
-                disabled={busy}
-                onChange={(value) => field("quantity", value)}
-              />
-            </label>
-            <label className="item-field">
-              <span>单位</span>
-              <Input
-                aria-label="物品单位"
-                value={draft.unit}
-                maxLength={50}
-                disabled={busy}
-                onChange={(e) => field("unit", e.target.value)}
-              />
-            </label>
-            <label className="item-field">
-              <span>规格 / 型号</span>
-              <Input
-                aria-label="物品规格"
-                value={draft.spec}
-                maxLength={500}
-                disabled={busy}
-                onChange={(e) => field("spec", e.target.value)}
-              />
-            </label>
-          </div>
-        )}
-        {draft.kind !== "chapter" && (
-          <>
-            <nav className="item-section-nav" aria-label="事项内容定位">
-              {work && (
-                <a href={`#${sectionId("checks")}`}>
-                  检查要点 {draft.checks.length}
-                </a>
-              )}
-              <a href={`#${sectionId("files")}`}>
-                要交的资料 {draft.files.length}
-              </a>
-            </nav>
-            <div
-              className={`item-requirements-grid ${work ? "has-checks" : ""}`}
-            >
-              {work && requirements("checks")}
-              {requirements("files")}
-            </div>
-          </>
-        )}
-        <section className="item-children" aria-label="子事项">
-          <div className="item-section-heading">
-            <h3>
-              子事项<span>{children.length}</span>
-            </h3>
-            <Button
-              aria-label="添加子事项"
-              icon={<PlusOutlined />}
-              disabled={busy}
-              onClick={onAddChild}
-            >
-              添加子事项
-            </Button>
-          </div>
-          {children.length ? (
-            <div className="item-child-list">
-              {children.map((child) => (
-                <button
-                  type="button"
-                  key={child.id}
-                  disabled={busy || !onSelectItem}
-                  onClick={() => onSelectItem?.(child.id)}
-                >
-                  <span>{child.number}</span>
-                  {child.name}
-                  <RightOutlined />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="item-empty">需要分开安排时，可以继续拆分。</p>
-          )}
-        </section>
+        <Tabs className="transaction-config-tabs" defaultActiveKey={row.reference_docs?.length ? "reference_docs" : row.files?.length ? "files" : row.purchases?.length ? "purchases" : row.checks?.length ? "checks" : "reference_docs"} items={[
+          { key: "reference_docs", label: `可查看资料 ${draft.reference_docs.length}`, children: references },
+          { key: "files", label: `提交资料 ${draft.files.length}`, children: requirements("files") },
+          { key: "purchases", label: `采购物品 ${draft.purchases.length}`, children: purchases },
+          { key: "checks", label: `检查要点 ${draft.checks.length}`, children: requirements("checks") },
+        ]} />
         <details className="item-more-settings">
-          <summary>更多设置</summary>
+          <summary>事务设置</summary>
           <div className="item-settings-body">
             <label className="item-field">
-              <span>上级事项</span>
+              <span>所属分类</span>
               <Select
-                aria-label="上级事项"
-                value={draft.parent_id || "__root__"}
+                aria-label="所属分类"
+                value={draft.parent_id || undefined}
                 disabled={busy}
                 showSearch
                 optionFilterProp="label"
                 options={[
-                  { value: "__root__", label: "顶层事项" },
                   ...rows
-                    .filter((parent) => !excluded.has(parent.id))
+                    .filter((parent) => parent.kind === "chapter")
                     .map((parent) => ({
                       value: parent.id,
                       label: `${parent.number || ""} ${parent.name}`,
                     })),
                 ]}
                 onChange={(parent) =>
-                  field("parent_id", parent === "__root__" ? null : parent)
+                  field("parent_id", parent)
                 }
               />
             </label>
@@ -868,7 +868,7 @@ export function TemplateItemEditor({
                 disabled={busy}
                 onChange={(e) => field("optional", e.target.checked)}
               >
-                可选事项，创建项目时按需选择
+                可选事务，创建项目时按需选择
               </Checkbox>
             )}
             <div>
@@ -878,7 +878,7 @@ export function TemplateItemEditor({
                 disabled={busy}
                 onClick={onDelete}
               >
-                删除事项
+                删除事务
               </Button>
             </div>
           </div>

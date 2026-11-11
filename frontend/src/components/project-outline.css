@@ -24,10 +24,20 @@
 .project-outline-children h3 { width: 100%; font-size: 14px; }
 .project-outline-children .ant-btn { white-space: normal; height: auto; min-height: 44px; }
 .project-outline-back.ant-btn { display: none; }
-.requirements-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; border-top: 1px solid var(--agv-border); padding-top: 16px; }
-.requirements-columns > section { min-width: 0; }
+.requirements-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; border-top: 1px solid var(--agv-border); padding-top: 20px; }
+.requirements-columns > section { min-width: 0; padding: 18px; border: 1px solid var(--agv-border); border-radius: var(--agv-radius); }
 .requirements-columns h3 { font-size: 14px; margin-top: 0; }
 .requirements-columns .requirement-document:first-of-type { padding-top: 0; }
+.requirement-references { list-style: none; padding: 0; margin: 0; }
+.requirement-references li + li { border-top: 1px solid var(--agv-border-soft); padding-top: 12px; margin-top: 12px; }
+.requirement-references .ant-btn { padding-left: 0; height: auto; min-height: 44px; white-space: normal; text-align: left; max-width: 100%; }
+.requirement-references .ant-btn > span:last-child { overflow-wrap: anywhere; }
+.requirement-references p { margin: 2px 0 8px; color: var(--agv-text-secondary); }
+.requirement-purchase { padding: 14px 0; border-bottom: 1px solid var(--agv-border-soft); }
+.requirement-purchase:first-of-type { padding-top: 0; }
+.requirement-purchase p { overflow-wrap: anywhere; }
+.requirement-purchase > a { display: inline-flex; align-items: center; min-height: 44px; }
+.requirement-blank.ant-btn { margin-bottom: 10px; min-height: 44px; }
 @media (max-width: 1150px) { .project-outline-workspace { grid-template-columns: 250px minmax(0, 1fr); } .requirements-columns { grid-template-columns: 1fr; gap: 20px; } .project-outline-detail { padding: 22px; } }
 @media (max-width: 767px) {
   .project-outline-workspace { display: block; min-height: 0; }
@@ -39,4 +49,5 @@
   .project-outline-tree ul { padding-left: 5px; margin-left: 10px; }
   .project-outline-toggle, .project-outline-spacer { width: 44px; }
   .project-outline-title h2 { font-size: 20px; }
+  .requirements-columns > section { padding: 14px; }
 }
