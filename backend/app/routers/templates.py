@@ -18,7 +18,7 @@ from app.services.excel_io import read_workbook, read_sheet, workbook_bytes, MAX
 from app.services.upload_safety import read_upload_limited
 from app.services.template_tree import (ROW_KINDS, NESTED_FIELDS, active_rows, serialized_rows,
                                         validate_entries, validate_proposed, validate_tree,
-                                        row_values, descendant_ids)
+                                        row_values, descendant_ids, redundant_stage_rows)
 from app.time_utils import utcnow
 
 router = APIRouter(prefix="/api/templates", tags=["模板"])
@@ -105,13 +105,26 @@ def patch(db, user, target, payload, *, is_row=False):
             raise HTTPException(409, {"field": field, "current": current, "changed_by": last.user_name if last else "其他成员"})
         desired[field] = change["to"]
     desired = values_checked(desired, row=is_row)
+    inherited_rows = []
     if is_row:
+        if desired.get('kind', target.kind) == 'document' and 'files' in desired and not desired['files']:
+            raise HTTPException(422, '资料清单至少保留一份资料；不再需要时请删除整个事项')
+        moving = 'parent_id' in desired and desired['parent_id'] != target.parent_id
+        renaming = 'name' in desired and desired['name'] != target.name
+        if moving or renaming:
+            inherited_rows = redundant_stage_rows(active_rows(db, target.template_id), target.id)
+            if 'stage' not in desired and (target in inherited_rows or (renaming and target.stage == target.name)):
+                desired['stage'] = ''
         validate_proposed(db, target.template_id, target.id, desired)
     for field, value in desired.items():
         old = getattr(target, field)
         if old != value:
             setattr(target, field, value)
             add_log(db, user, None, "template-rows" if is_row else "templates", target, "update", field, old, value)
+    for child in inherited_rows:
+        if child.id != target.id:
+            add_log(db, user, None, 'template-rows', child, 'update', 'stage', child.stage, '')
+            child.stage = ''
 
 
 @router.get("")
@@ -329,6 +342,8 @@ def add_row(tid: str, payload: dict, user: User = Depends(get_current_user), db:
             raise HTTPException(409, "记录编号已使用")
         return serialize(existing)
     values = values_checked(payload, row=True, create=True)
+    if values['kind'] == 'document' and not values.get('files'):
+        values['files'] = validate_entries('files', [{'name': values['name'], 'note': values.get('note', '')}])
     validate_proposed(db, tid, rid, values)
     if "sort_order" not in values:
         siblings = [r.sort_order for r in active_rows(db, tid) if r.parent_id == values.get('parent_id')]

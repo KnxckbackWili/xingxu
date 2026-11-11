@@ -454,12 +454,12 @@ def seed_default_template(db):
     db.add(template)
     db.flush()
     for index, (title, rows) in enumerate(DEFAULT_CONTENT):
-        chapter = TemplateRow(id=str(uuid4()), template_id=template.id, kind='chapter', name=title, stage=title, sort_order=index)
+        chapter = TemplateRow(id=str(uuid4()), template_id=template.id, kind='chapter', name=title, sort_order=index)
         db.add(chapter)
         db.flush()
         for position, fields in enumerate(rows):
             fields = {**fields, 'checks': [{**c, 'id': str(uuid4())} for c in fields.get('checks', [])],
                       'files': [{**f, 'id': str(uuid4())} for f in fields.get('files', [])]}
-            db.add(TemplateRow(template_id=template.id, parent_id=chapter.id, stage=title, sort_order=position, **fields))
+            db.add(TemplateRow(template_id=template.id, parent_id=chapter.id, sort_order=position, **fields))
     db.flush()
     return template

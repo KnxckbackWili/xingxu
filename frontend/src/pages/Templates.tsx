@@ -71,12 +71,12 @@ export function Templates() {
                   <ArrowRightOutlined />
                 </h2>
               </Link>
-              <p>{t.note || "工作、资料、车辆环节和物品，按事项关系组织。"}</p>
+              <p>{t.note || "按事项安排执行要求、资料和物品。"}</p>
               <div className="template-counts">
                 {[
-                  ["step", "车辆环节"],
-                  ["work", "工作"],
-                  ["document", "资料"],
+                  ["step", "每车执行"],
+                  ["work", "项目执行"],
+                  ["document", "资料清单"],
                   ["item", "物品"],
                 ].map(([k, l]) => (
                   <span key={k}>

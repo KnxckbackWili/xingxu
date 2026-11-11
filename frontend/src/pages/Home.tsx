@@ -196,7 +196,7 @@ export default function Home() {
         description="哪里缺什么，哪里还没做，都在这里。"
         actions={
           <ProjectCreate
-            onCreated={(id) => navigate(`/projects/${id}/vehicles`)}
+            onCreated={(id) => navigate(`/projects/${id}/plan`)}
           />
         }
       />
@@ -228,7 +228,7 @@ export default function Home() {
             action={
               !search && (
                 <ProjectCreate
-                  onCreated={(id) => navigate(`/projects/${id}/vehicles`)}
+                  onCreated={(id) => navigate(`/projects/${id}/plan`)}
                 />
               )
             }
@@ -275,7 +275,7 @@ export default function Home() {
                     <Link
                       className="open-project"
                       aria-label={`打开${p.name}`}
-                      to={`/projects/${p.id}/vehicles`}
+                      to={`/projects/${p.id}/plan`}
                     >
                       <ArrowRightOutlined />
                     </Link>
@@ -310,7 +310,7 @@ export default function Home() {
             <div className="mobile-grid project-cards">
               {active.map((p) => (
                 <article className="project-card" key={p.id}>
-                  <Link to={`/projects/${p.id}/vehicles`}>
+                  <Link to={`/projects/${p.id}/plan`}>
                     <FolderOpenOutlined />
                     <strong>{p.name}</strong>
                     <ArrowRightOutlined />
@@ -375,7 +375,7 @@ export default function Home() {
               children: (
                 <div className="closed-list">
                   {closed.map((p) => (
-                    <Link key={p.id} to={`/projects/${p.id}/vehicles`}>
+                    <Link key={p.id} to={`/projects/${p.id}/plan`}>
                       <FolderOpenOutlined />
                       <span>{p.name}</span>
                       <Tag>已结束</Tag>

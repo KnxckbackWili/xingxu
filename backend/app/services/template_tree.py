@@ -110,7 +110,9 @@ def numbered_rows(rows):
     def visit(parent_id, prefix='', ancestors=(), inherited_stage=''):
         for index, row in enumerate(children[parent_id], 1):
             number = f'{prefix}.{index}' if prefix else str(index)
-            stage = row.stage or inherited_stage
+            # A named parent is enough to organize the project work. Standalone
+            # legacy rows can still use their explicit stage (or the usual default).
+            stage = row.stage or inherited_stage or (row.name[:200] if children[row.id] or row.kind == 'chapter' else '')
             result.append((row, number, ' / '.join(ancestors)[:500], stage))
             visit(row.id, number, (*ancestors, f'{number} {row.name}'), stage)
 
@@ -135,6 +137,18 @@ def descendant_ids(rows, root_id):
         result.add(row_id)
         pending.extend(children[row_id])
     return result
+
+
+def redundant_stage_rows(rows, root_id):
+    """Find old copied stage labels that should follow a moved/renamed parent.
+
+    Prior seed data copied the parent's stage into every child. Only equal labels
+    are redundant; a different explicit stage is a deliberate customization.
+    """
+    stages = {row.id: stage for row, _, _, stage in numbered_rows(rows)}
+    subtree = descendant_ids(rows, root_id)
+    return [row for row in rows if row.id in subtree and row.parent_id
+            and row.stage and row.stage == stages.get(row.parent_id)]
 
 
 def sync_vehicle_documents(db, project, vehicle, user):
@@ -205,8 +219,17 @@ def compile_template(db, template_id, project, user, optional_row_ids=None):
         files = deepcopy(source.files or [])
         if source.kind == 'document' and not files:
             files = [{'name': source.name, 'note': source.note, 'required': True, 'scope': 'project'}]
+        file_path = chapter
+        if source.kind == 'document':
+            # A document list has no separate project row. Copy its own label
+            # into the path so the project can display that list independently
+            # of the live template, even when its files have different names.
+            own_path = f'{number} {source.name}'[:500]
+            parent_budget = max(0, 500 - len(own_path) - 3)
+            parent_path = chapter[:parent_budget]
+            file_path = f'{parent_path} / {own_path}' if parent_path else own_path
         for file in files:
-            values = {'name': file['name'], 'number': number, 'chapter': chapter,
+            values = {'name': file['name'], 'number': number, 'chapter': file_path,
                       'note': file.get('note', ''), 'code': file.get('code', ''),
                       'template_no': file.get('template_no', ''), 'required': file.get('required', True),
                       'work_id': work_id, 'step_id': step_id, 'sort_order': document_order}

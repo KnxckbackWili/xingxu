@@ -56,9 +56,10 @@ import {
 import Person from "../components/Person";
 import RequirementDetails from "../components/RequirementDetails";
 import SiteItems from "../components/SiteItems";
+import ProjectOutline from "../components/ProjectOutline";
 export default function ProjectPage({ user }: { user: User }) {
-  const { id = "", tab = "vehicles" } = useParams();
-  const kind = (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
+  const { id = "", tab = "plan" } = useParams();
+  const kind = tab === "plan" ? "plan" : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
   const { data, refresh, loading, error } = useSnapshot<Snapshot>(
@@ -293,6 +294,7 @@ export default function ProjectPage({ user }: { user: User }) {
       {error && <Alert type="warning" message={error} />}
       <section className="surface project-surface">
         <nav className="project-tabs">
+          <Link className={kind === "plan" ? "active" : ""} to={`/projects/${id}/plan`}>事项</Link>
           {kinds.map((k) => (
             <Link
               key={k}
@@ -304,7 +306,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </Link>
           ))}
         </nav>
-        <Toolbar
+        {kind !== "plan" && <Toolbar
           only={only}
           setOnly={(v) => setParams(v ? { pending: "1" } : {})}
           exportPath={`${base}/export.xlsx?kind=${kind}`}
@@ -330,7 +332,8 @@ export default function ProjectPage({ user }: { user: User }) {
               </Dropdown>
             ) : undefined
           }
-        />
+        />}
+        {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => void refresh(true)} />}
         {kind === "vehicles" && (
           <>
             <div className="section-hint">

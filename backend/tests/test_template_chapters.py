@@ -400,3 +400,136 @@ def test_mixed_item_tree_rejects_cycles_missing_parents_and_excessive_depth_atom
     foreign = add(client, template(client)['id'], 'item', '另一个模板的物品')
     assert update(client, tid, tail, parent_id=foreign['id']).status_code == 422
     assert [row['id'] for row in tree(client, tid)] == [row['id'] for row in before]
+
+
+def test_new_document_list_has_explicit_first_file_and_appending_preserves_it(client):
+    from uuid import uuid4
+
+    tid = template(client)['id']
+    payload = {'id': str(uuid4()), 'kind': 'document', 'name': '调试报告', 'note': '现场签字', 'files': []}
+    source = checked(client.post(f'/api/templates/{tid}/rows', json=payload))
+    assert len(source['files']) == 1
+    first = source['files'][0]
+    assert first['name'] == '调试报告' and first['note'] == '现场签字'
+    assert first['scope'] == 'project' and first['required'] is True
+    assert first['id'] and first['code'] == '' and first['template_no'] == ''
+    retry = checked(client.post(f'/api/templates/{tid}/rows', json=payload))
+    assert retry['files'] == source['files']
+    saved = checked(update(client, tid, source, files=[first, {'name': '标定报告'}]))
+    assert [file['name'] for file in saved['files']] == ['调试报告', '标定报告']
+    project = checked(client.post('/api/projects', json={'name': '资料清单项目', 'template_id': tid}), 201)
+    documents = checked(client.get(f'/api/projects/{project["id"]}'))['documents']
+    assert [row['name'] for row in documents] == ['调试报告', '标定报告']
+
+
+def test_document_list_cannot_be_saved_empty_and_resurrect_a_hidden_file(client):
+    tid = template(client)['id']
+    source = add(client, tid, 'document', '报告清单')
+    response = update(client, tid, source, name='不应保存', files=[])
+    assert response.status_code == 422
+    assert '至少保留一份' in response.json()['detail']
+    current = tree(client, tid)[0]
+    assert current['name'] == source['name'] and current['files'] == source['files']
+
+
+def test_legacy_empty_document_uses_real_empty_cas_and_keeps_effective_first_file(client, db):
+    from app.models import TemplateRow
+
+    tid = template(client)['id']
+    source = add(client, tid, 'document', '旧调试报告')
+    old = db.get(TemplateRow, source['id'])
+    old.files = []
+    db.commit()
+    source = tree(client, tid)[0]
+    assert source['files'] == []  # Reading never invents a value that breaks CAS.
+    project = checked(client.post('/api/projects', json={'name': '兼容旧资料', 'template_id': tid}), 201)
+    assert [r['name'] for r in checked(client.get(f'/api/projects/{project["id"]}'))['documents']] == ['旧调试报告']
+    effective_first = {'id': source['id'], 'name': source['name'], 'scope': 'project', 'required': True}
+    saved = checked(update(client, tid, source, files=[effective_first, {'name': '第二份报告'}]))
+    assert saved['files'][0]['id'] == source['id']
+    after = checked(client.post('/api/projects', json={'name': '扩充旧资料', 'template_id': tid}), 201)
+    assert [r['name'] for r in checked(client.get(f'/api/projects/{after["id"]}'))['documents']] == ['旧调试报告', '第二份报告']
+    assert update(client, tid, source, files=[effective_first]).status_code == 409
+
+
+def test_moving_subtree_clears_copied_stages_and_project_follows_new_location(client, db):
+    from app.models import ChangeLog
+
+    tid = template(client)['id']
+    old_parent = add(client, tid, 'chapter', '发车前', stage='发车前')
+    new_parent = add(client, tid, 'chapter', '启动准备')
+    work = add(client, tid, 'work', '场地勘测', parent_id=old_parent['id'], stage='发车前')
+    child = add(client, tid, 'work', '网络检查', parent_id=work['id'], stage='发车前')
+    custom = add(client, tid, 'work', '专项安全检查', parent_id=work['id'], stage='专项验收')
+    checked(update(client, tid, work, parent_id=new_parent['id']))
+    current = {row['id']: row for row in tree(client, tid)}
+    assert current[work['id']]['stage'] == '' and current[child['id']]['stage'] == ''
+    assert current[custom['id']]['stage'] == '专项验收'
+    project = checked(client.post('/api/projects', json={'name': '移动后的项目', 'template_id': tid}), 201)
+    works = {row['name']: row for row in checked(client.get(f'/api/projects/{project["id"]}'))['work']}
+    assert works['场地勘测']['stage'] == works['网络检查']['stage'] == '启动准备'
+    assert works['专项安全检查']['stage'] == '专项验收'
+    assert works['网络检查']['chapter'] == '2 启动准备 / 2.1 场地勘测'
+    db.expire_all()
+    resets = db.query(ChangeLog).filter(ChangeLog.row_id.in_([work['id'], child['id']]), ChangeLog.field == 'stage').all()
+    assert len(resets) == 2 and all(row.old_value == '发车前' and row.new_value == '' for row in resets)
+
+
+def test_renaming_parent_updates_inherited_stage_without_requiring_hidden_stage_edit(client):
+    tid = template(client)['id']
+    parent = add(client, tid, 'chapter', '旧分组', stage='旧分组')
+    child = add(client, tid, 'work', '实施工作', parent_id=parent['id'], stage='旧分组')
+    checked(update(client, tid, parent, name='新的实施分组'))
+    current = {row['id']: row for row in tree(client, tid)}
+    assert current[parent['id']]['stage'] == current[child['id']]['stage'] == ''
+    project = checked(client.post('/api/projects', json={'name': '重命名后的项目', 'template_id': tid}), 201)
+    work = checked(client.get(f'/api/projects/{project["id"]}'))['work'][0]
+    assert work['stage'] == '新的实施分组'
+
+
+def test_work_parent_name_groups_its_project_subtasks_without_extra_stage_setting(client):
+    tid = template(client)['id']
+    parent = add(client, tid, 'work', '系统部署')
+    add(client, tid, 'work', '网络检查', parent_id=parent['id'])
+    project = checked(client.post('/api/projects', json={'name': '工作父项', 'template_id': tid}), 201)
+    works = checked(client.get(f'/api/projects/{project["id"]}'))['work']
+    assert [row['name'] for row in works] == ['系统部署', '网络检查']
+    assert {row['stage'] for row in works} == {'系统部署'}
+
+
+def test_whole_item_save_changes_execution_checks_and_files_atomically(client):
+    tid = template(client)['id']
+    source = add(client, tid, 'step', '调试')
+    saved = checked(update(client, tid, source, kind='work', per_vehicle=True, name='激光标定',
+                           checks=[{'name': '复测停止距离', 'safety': True}],
+                           files=[{'name': '标定报告', 'scope': 'vehicle'}]))
+    stale = update(client, tid, source, name='错误覆盖', kind='work', per_vehicle=False, files=[])
+    assert stale.status_code == 409
+    current = tree(client, tid)[0]
+    assert current == saved
+    project = checked(client.post('/api/projects', json={'name': '两台车的标定', 'template_id': tid, 'vehicle_count': 2}), 201)
+    snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+    assert not snapshot['work'] and snapshot['steps'][0]['name'] == '激光标定'
+    assert snapshot['steps'][0]['checks'][0]['safety'] is True
+    assert len(snapshot['documents']) == 2
+    assert {row['vehicle_id'] for row in snapshot['documents']} == {row['id'] for row in snapshot['vehicles']}
+    assert {row['step_id'] for row in snapshot['documents']} == {snapshot['steps'][0]['id']}
+
+
+def test_document_list_copies_its_own_name_in_project_paths_independently(client):
+    tid = template(client)['id']
+    parent = add(client, tid, 'work', '到货检查', per_vehicle=True)
+    source = add(client, tid, 'document', '发车与进场资料', parent_id=parent['id'], files=[
+        {'name': '装箱单'}, {'name': '机械图纸', 'scope': 'vehicle'},
+    ])
+    project = checked(client.post('/api/projects', json={'name': '保留资料清单名', 'template_id': tid, 'vehicle_count': 2}), 201)
+    snapshot = checked(client.get(f'/api/projects/{project["id"]}'))
+    assert len(snapshot['documents']) == 3
+    assert {row['chapter'] for row in snapshot['documents']} == {'1 到货检查 / 1.1 发车与进场资料'}
+    assert {row['number'] for row in snapshot['documents']} == {'1.1'}
+    assert {row['step_id'] for row in snapshot['documents']} == {snapshot['steps'][0]['id']}
+    checked(update(client, tid, source, name='模板里的新清单名'))
+    checked(client.post(f'/api/projects/{project["id"]}/vehicles', json={'vehicle_no': '后增车辆'}), 201)
+    later = checked(client.get(f'/api/projects/{project["id"]}'))
+    assert len(later['documents']) == 4
+    assert {row['chapter'] for row in later['documents']} == {'1 到货检查 / 1.1 发车与进场资料'}

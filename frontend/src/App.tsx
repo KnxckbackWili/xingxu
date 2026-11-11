@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import {
-  BrowserRouter,
+  createBrowserRouter,
+  RouterProvider,
   NavLink,
   Navigate,
   Route,
@@ -42,6 +43,21 @@ import { Templates, TemplateEditor, VehicleTypes } from "./pages/Templates";
 import History from "./pages/History";
 import Settings from "./pages/Settings";
 import { Loading } from "./components/Shared";
+type SessionView = {
+  user?: User; checking: boolean; dark: boolean;
+  setDark: Dispatch<SetStateAction<boolean>>;
+  setUser: Dispatch<SetStateAction<User | undefined>>;
+};
+const SessionContext = createContext<SessionView | undefined>(undefined);
+function SessionRoutes() {
+  const session = useContext(SessionContext)!;
+  return session.checking ? <Loading /> : session.user ? <Shell
+    user={session.user} dark={session.dark} setDark={session.setDark}
+    onLogout={() => session.setUser(undefined)}
+  /> : <Login onLogin={session.setUser} />;
+}
+// A data router lets editors block in-app Back/Forward as well as link navigation.
+const appRouter = createBrowserRouter([{ path: "*", element: <SessionRoutes /> }]);
 export default function App() {
   const [user, setUser] = useState<User>(),
     [checking, setChecking] = useState(true),
@@ -76,20 +92,9 @@ export default function App() {
         },
       }}
     >
-      <BrowserRouter>
-        {checking ? (
-          <Loading />
-        ) : user ? (
-          <Shell
-            user={user}
-            dark={dark}
-            setDark={setDark}
-            onLogout={() => setUser(undefined)}
-          />
-        ) : (
-          <Login onLogin={setUser} />
-        )}
-      </BrowserRouter>
+      <SessionContext.Provider value={{ user, checking, dark, setDark, setUser }}>
+        <RouterProvider router={appRouter} />
+      </SessionContext.Provider>
     </ConfigProvider>
   );
 }
