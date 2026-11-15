@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Drawer, Input, Select, Tag } from 'antd';
 import { DownOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
-import type { Row, Snapshot } from '../api/types';
+import { dateText, type Row, type Snapshot } from '../api/types';
 import { post } from '../api/client';
 import { CheckButton, EmptyState } from './Shared';
+import Person from './Person';
 import { AddRow, EditableCell } from './EditableGrid';
 import TransactionTools, { useTransactionGuard } from './TransactionTools';
 import { DocumentRequirement, RequirementContent } from './RequirementDetails';
@@ -14,6 +15,10 @@ export { projectOutline } from './projectOutlineModel';
 export type { ProjectNode } from './projectOutlineModel';
 
 const kindLabels = { work: '项目一次', step: '每车一次', item: '历史物品', document: '历史资料', group: '分类' };
+const completionName = (row: Row, users?: Row[]) => row.done_by_name || users?.find(user => user.id === row.done_by)?.display_name;
+function CompletionInfo({ row, users }: { row: Row; users?: Row[] }) {
+  return <div className="transaction-completion" aria-label="完成记录"><span>完成人 <Person name={completionName(row, users)} fallback="未记录" /></span><span>完成时间 <time dateTime={row.done_at || undefined}>{row.done_at ? dateText(row.done_at) : '未记录'}</time></span></div>;
+}
 
 export default function ProjectOutline({ data, files, onSave, onMark, onRefresh }: {
   data: Snapshot; files: Row[];
@@ -100,7 +105,7 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   const toggleVehicles = (key: string) => setExpanded(old => { const next = new Set(old); next.has(key) ? next.delete(key) : next.add(key); return next; });
   const vehiclesFor = (node: ProjectNode) => <div className="transaction-vehicle-grid" aria-label={`${node.name}逐车进度`}>{data.vehicles.length ? data.vehicles.map(vehicle => {
     const mark = data.marks.find(row => row.vehicle_id === vehicle.id && row.step_id === node.row?.id && !row.deleted_at);
-    return <div key={vehicle.id}><span>{vehicle.vehicle_no}</span><CheckButton checked={!!mark} label={`${vehicle.vehicle_no} ${node.name}`} by={mark?.done_by_name} date={mark?.done_at} onChange={done => onMark(vehicle.id, node.row!.id, done)} /></div>;
+    return <div key={vehicle.id}><span>{vehicle.vehicle_no}</span><CheckButton checked={!!mark} label={`${vehicle.vehicle_no} ${node.name}`} by={mark && completionName(mark, data.users)} date={mark?.done_at} onChange={done => onMark(vehicle.id, node.row!.id, done)} />{mark && <CompletionInfo row={mark} users={data.users} />}</div>;
   }) : <p className="muted">还没有车辆。<Link to={`/projects/${data.project.id}/vehicles`}>添加车辆</Link></p>}</div>;
   const summary = (node: ProjectNode) => {
     const state = stateFor(node), references = node.row?.reference_docs?.length || 0, checks = node.row?.checks?.length || 0;
@@ -111,8 +116,8 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
     <div className="transaction-filters"><Input aria-label="查找项目事务" prefix={<SearchOutlined />} value={keyword} onChange={event => guard(() => setKeyword(event.target.value))} allowClear placeholder="查找事务、资料或物品" /><div className="project-outline-filters" role="group" aria-label="筛选事务状态"><button aria-pressed={!pendingOnly} onClick={() => guard(() => updateFilter('pending', ''))}>全部 <span>{count}</span></button><button aria-pressed={pendingOnly} onClick={() => guard(() => updateFilter('pending', '1'))}>待完成 <span>{pendingCount}</span></button></div><Select aria-label="事务执行范围" value={scope} onChange={value => guard(() => updateFilter('scope', value))} options={[{value:'',label:'全部执行范围'},{value:'project',label:'项目做一次'},{value:'vehicle',label:'每台车做一次'}]} /></div>
     <div className="transaction-categories" ref={listRef}>{visibleGroups.map(([key, group]) => <section className="transaction-category" aria-label={`分类 ${groupLabel(group) || '未分类'}`} key={`${key}:${editorVersion}`}><header><h2>{groupLabel(group) || '未分类'}</h2><span>{group.rows.length} 项 · 待完成 {group.rows.filter(entry => stateFor(entry.node).pending).length}</span></header>
       {group.rows.map(entry => { const node = entry.node, row = node.row, transaction = !!row && (node.kind === 'work' || node.kind === 'step'); return <article className={`transaction-row ${node.kind === 'work' && row?.done ? 'is-done' : ''}`} aria-label={`事务 ${node.name}`} data-task-key={node.key} key={node.key} onChangeCapture={event => { if ((event.target as HTMLElement).closest('.edit-cell')) setDirtyTasks(old => new Map(old).set(node.key, entry)); }}>
-        <div className="transaction-check">{node.kind === 'work' && row ? <CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={row.done_by_name} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} /> : <span className="transaction-scope">{kindLabels[node.kind]}</span>}</div>
-        <div className="transaction-main"><div className="transaction-name">{transaction ? <EditableCell label="事务名称" value={row!.name} onSave={(from,to) => withWrite(() => onSave(node.kind === 'step' ? 'steps' : 'work', row!, 'name', from, to))} /> : <strong>{node.name}</strong>}{node.kind === 'work' && row?.done && <span className="transaction-done-label">已办理</span>}</div>{transaction && <div className="transaction-note"><EditableCell label="办理说明" placeholder="添加说明" value={row!.note || ''} onSave={(from,to) => withWrite(() => onSave(node.kind === 'step' ? 'steps' : 'work', row!, 'note', from, to))} /></div>}{summary(node)}</div>
+        <div className="transaction-check">{node.kind === 'work' && row ? <CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={completionName(row, data.users)} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} /> : <span className="transaction-scope">{kindLabels[node.kind]}</span>}</div>
+        <div className="transaction-main"><div className="transaction-name">{transaction ? <EditableCell label="事务名称" value={row!.name} onSave={(from,to) => withWrite(() => onSave(node.kind === 'step' ? 'steps' : 'work', row!, 'name', from, to))} /> : <strong>{node.name}</strong>}{node.kind === 'work' && row?.done && <span className="transaction-done-label">已办理</span>}</div>{transaction && <div className="transaction-note"><EditableCell label="办理说明" placeholder="添加说明" value={row!.note || ''} onSave={(from,to) => withWrite(() => onSave(node.kind === 'step' ? 'steps' : 'work', row!, 'note', from, to))} /></div>}{summary(node)}{node.kind === 'work' && row?.done && <CompletionInfo row={row} users={data.users} />}</div>
         <div className="transaction-row-actions">{node.kind === 'step' && <Button aria-label={`展开${node.name}逐车执行`} aria-expanded={expanded.has(node.key)} onClick={() => toggleVehicles(node.key)}>{expanded.has(node.key) ? <DownOutlined /> : <RightOutlined />}已做 {vehicleDone(node)}/{data.vehicles.length} 台</Button>}<Button type="text" aria-label={`查看详情 ${node.name}`} onClick={() => openDetails(node)}>查看详情</Button></div>
         {node.kind === 'step' && expanded.has(node.key) && <div className="transaction-inline-vehicles">{vehiclesFor(node)}</div>}
       </article>; })}
@@ -124,6 +129,7 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
     {!visibleGroups.length && <EmptyState title={term ? '没有匹配的事务' : '当前没有待完成事务'} description="可调整搜索、执行范围或切换到全部事务。" />}
     <Drawer title={selected ? selected.name : '事务详情'} open={drawerOpen} onClose={() => guard(() => setDrawerOpen(false))} width={780} rootClassName="transaction-detail-drawer" destroyOnClose>
       {selected && <div className="transaction-detail-content" aria-label="当前事务内容"><div className="transaction-detail-meta"><Tag>{kindLabels[selected.kind]}</Tag><span>{selected.row && (selected.kind === 'work' || selected.kind === 'step') ? transactionCategory(selected.row, selected.kind) || '未分类' : '历史记录'}</span></div>{selected.row?.note && <p className="requirement-note">{selected.row.note}</p>}
+        {selected.kind === 'work' && selected.row?.done && <CompletionInfo row={selected.row} users={data.users} />}
         {selected.kind === 'step' && <section><h3>逐车执行 · 已做 {vehicleDone(selected)}/{data.vehicles.length} 台</h3>{vehiclesFor(selected)}</section>}
         <div data-detail-section="requirements">{(selected.kind === 'work' || selected.kind === 'step' || selected.kind === 'item') && selected.row && <RequirementContent row={{...selected.row,chapter:'',note:''}} documents={selected.documents} files={submittedFiles} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} items={selected.items} onItemArrival={(item,arrived) => onSave('items',item,'arrived',item.arrived,arrived)} />}{selected.kind === 'document' && <section aria-label="待提交资料">{selected.documents.map(doc => <DocumentRequirement key={doc.id} doc={doc} files={submittedFiles} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} />)}</section>}</div>
         {selected.kind === 'item' && <Link to={`/projects/${data.project.id}/items`}>打开物品台账与流转记录</Link>}

@@ -4,7 +4,7 @@ import { ConfigProvider, Modal } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProjectOutline, { projectOutline } from './ProjectOutline';
-import type { Snapshot } from '../api/types';
+import { dateText, type Snapshot } from '../api/types';
 import { ApiError, download, patch, post, put, remove } from '../api/client';
 
 vi.mock('../api/client', async original => ({ ...await original<typeof import('../api/client')>(), download: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), remove: vi.fn() }));
@@ -79,6 +79,30 @@ it('已有章节保持模板分类，无章节的手工事务按stage分类，�
 const CurrentLocation = () => <output aria-label="当前筛选地址">{useLocation().search}</output>;
 const managedView = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => <ConfigProvider locale={zhCN} theme={{token:{motion:false}}}><MemoryRouter initialEntries={[url]}><CurrentLocation /><ProjectOutline data={data} files={data.files} onSave={save} onMark={mark} onRefresh={vi.fn().mockResolvedValue(undefined)} /></MemoryRouter></ConfigProvider>;
 const renderManaged = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => render(managedView(data,url,save,mark));
+
+it('完成后在清单、详情和逐车记录直接显示完成人与时间，取消完成清除显示', async () => {
+ const doneAt='2026-11-15T10:30:00Z';
+ const data={...sample,users:[{id:'u1',display_name:'张工'}],work:[{...sample.work[0],done:true,done_by:'u1',done_at:doneAt}],marks:[{id:'m1',vehicle_id:'v1',step_id:'s1',done_by_name:'李工',done_at:doneAt}]};
+ const view=renderManaged(data);
+ const row=screen.getByRole('article',{name:'事务 现场确认'});
+ expect(within(row).getByText('张工')).toBeVisible();
+ expect(within(row).getByText(dateText(doneAt))).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'查看详情 现场确认'}));
+ const detail=await screen.findByRole('dialog',{name:'现场确认'});
+ expect(within(detail).getByText('张工')).toBeVisible();
+ expect(within(detail).getByText(dateText(doneAt))).toBeVisible();
+ fireEvent.click(within(detail).getByRole('button',{name:'关闭'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'现场确认'})).not.toBeInTheDocument());
+ fireEvent.click(screen.getByRole('button',{name:'展开激光标定逐车执行'}));
+ const vehicles=screen.getByLabelText('激光标定逐车进度');
+ expect(within(vehicles).getByText('李工')).toBeVisible();
+ expect(within(vehicles).getByText(dateText(doneAt))).toBeVisible();
+ view.rerender(managedView({...data,work:[{...data.work[0],done:false,done_by:null,done_at:null}],marks:[]}));
+ expect(within(row).queryByText('张工')).not.toBeInTheDocument();
+ expect(within(row).queryByText(dateText(doneAt))).not.toBeInTheDocument();
+ expect(within(vehicles).queryByText('李工')).not.toBeInTheDocument();
+ expect(within(vehicles).queryByText(dateText(doneAt))).not.toBeInTheDocument();
+});
 
 it('默认轻量清单可直接办理和逐车展开，详细资料仅在Drawer展示',async()=>{
  const save=vi.fn().mockResolvedValue(undefined), mark=vi.fn().mockResolvedValue(undefined);
