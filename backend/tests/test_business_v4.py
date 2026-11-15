@@ -164,12 +164,81 @@ def test_overview_revision_tracks_delete_restore(client):
     assert third.status_code == 200 and len(third.json()['projects']) == 1
 
 
-def test_employee_can_edit_but_cannot_delete_project(client, employee_client):
+def test_employee_can_delete_and_restore_shared_project_with_records_and_audit(client, employee_client, employee, db):
     pid = project(client)
-    create(employee_client, pid, 'work', name='员工可编辑')
-    assert employee_client.delete(f'/api/projects/{pid}').status_code == 403
+    work = create(employee_client, pid, 'work', name='员工可编辑', done=True)
+    vehicle = create(client, pid, 'vehicles', vehicle_no='AGV-001')
+    deleted_work = create(client, pid, 'work', name='已单独删除的事务')
+    assert client.delete(f'/api/projects/{pid}/work/{deleted_work["id"]}').status_code == 200
     assert employee_client.patch(f'/api/projects/{pid}', json={'is_closed': True}).status_code == 200
-    assert employee_client.post(f'/api/projects/{pid}/restore').status_code == 403
+    before = snapshot(employee_client, pid)
+    overview = employee_client.get('/api/overview')
+
+    assert employee_client.delete(f'/api/projects/{pid}').status_code == 200
+    deleted = next(row for row in employee_client.get('/api/trash/projects').json()['items'] if row['id'] == pid)
+    assert deleted['rev'] == before['rev'] + 1
+    assert deleted['created_at'] == before['project']['created_at']
+    assert deleted['deleted_at'] == db.get(Project, pid).deleted_at.isoformat() + 'Z'
+    assert employee_client.get(f'/api/projects/{pid}').status_code == 404
+    hidden = employee_client.get('/api/overview', headers={'If-None-Match': overview.headers['etag']})
+    assert hidden.status_code == 200 and hidden.json()['projects'] == []
+    assert employee_client.delete(f'/api/projects/{pid}').status_code == 200
+    repeated = next(row for row in employee_client.get('/api/trash/projects').json()['items'] if row['id'] == pid)
+    assert (repeated['rev'], repeated['deleted_at']) == (deleted['rev'], deleted['deleted_at'])
+    history = employee_client.get('/api/history', params={'project_id': pid}).json()
+    deletion = next(log for log in history if log['kind'] == 'projects' and log['action'] == 'delete')
+    assert deletion['can_restore'] and deletion['user_id'] == employee.id
+
+    restored = employee_client.post(f'/api/projects/{pid}/restore')
+    assert restored.status_code == 200 and restored.json()['rev'] == before['rev'] + 2
+    after = snapshot(employee_client, pid)
+    assert after['work'] == before['work'] and after['work'][0]['id'] == work['id']
+    assert after['vehicles'] == before['vehicles'] and after['vehicles'][0]['id'] == vehicle['id']
+    assert after['project']['is_closed']
+    assert db.get(WorkItem, deleted_work['id']).deleted_at is not None
+    assert not employee_client.get('/api/trash/projects').json()['items']
+    visible = employee_client.get('/api/overview', headers={'If-None-Match': hidden.headers['etag']})
+    assert visible.status_code == 200 and visible.json()['projects'][0]['id'] == pid
+    assert employee_client.post(f'/api/projects/{pid}/restore').json()['rev'] == after['rev']
+    history = employee_client.get('/api/history', params={'project_id': pid}).json()
+    events = [log for log in history if log['kind'] == 'projects' and log['action'] in {'delete', 'restore'}]
+    assert len(events) == 2 and {log['action'] for log in events} == {'delete', 'restore'}
+    assert all(log['user_id'] == employee.id and not log['can_restore'] for log in events)
+
+
+def test_project_trash_and_restore_respect_retention_for_employees(client, employee_client, db):
+    recent, expired = project(client), project(client)
+    for pid, days in ((recent, 29), (expired, 31)):
+        assert employee_client.delete(f'/api/projects/{pid}').status_code == 200
+        db.get(Project, pid).deleted_at = utcnow() - timedelta(days=days)
+    db.commit()
+    assert [row['id'] for row in employee_client.get('/api/trash/projects').json()['items']] == [recent]
+    logs = employee_client.get('/api/history').json()
+    assert next(log for log in logs if log['row_id'] == recent and log['action'] == 'delete')['can_restore']
+    assert not next(log for log in logs if log['row_id'] == expired and log['action'] == 'delete')['can_restore']
+    assert employee_client.post(f'/api/projects/{recent}/restore').status_code == 200
+    expired_rev = db.get(Project, expired).rev
+    assert employee_client.post(f'/api/projects/{expired}/restore').status_code == 410
+    db.expire_all()
+    assert db.get(Project, expired).deleted_at and db.get(Project, expired).rev == expired_rev
+
+
+def test_project_delete_restore_and_trash_reject_missing_or_disabled_session(client, employee_client, employee, db):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    active, deleted = project(client), project(client)
+    assert client.delete(f'/api/projects/{deleted}').status_code == 200
+    initial_revs = {pid: db.get(Project, pid).rev for pid in (active, deleted)}
+    requests = [('delete', f'/api/projects/{active}'), ('post', f'/api/projects/{deleted}/restore'), ('get', '/api/trash/projects')]
+    with TestClient(app) as guest:
+        for method, path in requests:
+            assert getattr(guest, method)(path).status_code == 401
+    assert client.patch(f'/api/users/{employee.id}', json={'is_active': False}).status_code == 200
+    for method, path in requests:
+        assert getattr(employee_client, method)(path).status_code == 401
+    db.expire_all()
+    assert db.get(Project, active).deleted_at is None and db.get(Project, deleted).deleted_at is not None
+    assert {pid: db.get(Project, pid).rev for pid in (active, deleted)} == initial_revs
 
 
 def test_restore_expires_after_30_days(client, db):
@@ -335,7 +404,7 @@ def test_history_restore_eligibility_respects_parent_and_current_state(client, e
     assert not log['can_restore']
     client.delete(f'/api/projects/{pid}')
     log = next(log for log in employee_client.get('/api/history').json() if log['row_id'] == pid and log['action'] == 'delete')
-    assert not log['can_restore'] and log['project_name'] == '苏州实施项目'
+    assert log['can_restore'] and log['project_name'] == '苏州实施项目'
 
 
 def test_cleanup_cascades_vehicle_records_marks_and_keeps_audit(client, db):

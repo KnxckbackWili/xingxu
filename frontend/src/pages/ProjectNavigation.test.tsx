@@ -1,13 +1,15 @@
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ConfigProvider, Modal } from 'antd';
 import ProjectPage from './Project';
 import Home from './Home';
 import type { Snapshot } from '../api/types';
+import { api, post, remove } from '../api/client';
 
 const mockSnapshot = vi.hoisted(() => vi.fn());
 vi.mock('../sync/useSnapshot', () => ({ useSnapshot: mockSnapshot }));
-vi.mock('../api/client', async original => ({ ...await original<typeof import('../api/client')>(), api: vi.fn().mockResolvedValue([]) }));
+vi.mock('../api/client', async original => ({ ...await original<typeof import('../api/client')>(), api: vi.fn(), post: vi.fn(), remove: vi.fn() }));
 vi.mock('../components/ProjectOutline', () => ({ default: () => <div>事务办理区域</div> }));
 
 const sample: Snapshot = {
@@ -16,7 +18,13 @@ const sample: Snapshot = {
   marks: [], vehicle_records: [], issues: [], documents: [], items: [], files: [],
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api).mockReset().mockResolvedValue([]);
+  vi.mocked(post).mockReset().mockResolvedValue({});
+  vi.mocked(remove).mockReset().mockResolvedValue({});
+});
+afterEach(() => vi.restoreAllMocks());
 
 it('旧工作书签保留查询条件转入事务，并且项目只有一个事务入口', async () => {
   mockSnapshot.mockReturnValue({ data: sample, loading: false, error: '', refresh: vi.fn(), setData: vi.fn() });
@@ -42,4 +50,65 @@ it('首页项目事务缺口直接进入项目一次的待办筛选', () => {
   const links = screen.getAllByRole('link', { name: /1\s*项待执行/ });
   for (const link of links) expect(link).toHaveAttribute('href', '/projects/p1/plan?pending=1&scope=project');
   expect(screen.getAllByText('项目事务').length).toBeGreaterThan(0);
+});
+
+it('普通成员可以删除项目，确认前不发送删除请求，成功后返回总览', async () => {
+  const confirm=vi.spyOn(Modal,'confirm').mockReturnValue({destroy:vi.fn(),update:vi.fn()});
+  mockSnapshot.mockReturnValue({ data: sample, loading: false, error: '', refresh: vi.fn(), setData: vi.fn() });
+  const router = createMemoryRouter([
+    { path: '/projects/:id/:tab?', element: <ProjectPage user={{ id: 'u1', username: 'user', display_name: '成员', role: 'employee' }} /> },
+    { path: '/', element: <div>返回了项目总览</div> },
+  ], { initialEntries: ['/projects/p1/plan'] });
+  render(<ConfigProvider theme={{token:{motion:false}}}><RouterProvider router={router} /></ConfigProvider>);
+  fireEvent.mouseEnter(screen.getByRole('button', { name: '项目更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除项目' }));
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({title:'删除整个项目？',content:expect.stringContaining('项目总览 → 回收站'),okText:'删除项目'}));
+  expect(remove).not.toHaveBeenCalled();
+  await act(async () => { await confirm.mock.calls[0][0].onOk?.(); });
+  await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith('/projects/p1'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+});
+
+it('总览回收站加载时不误报空列表，恢复只提交一次并立即刷新首页', async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  mockSnapshot.mockReturnValue({ data: {projects:[]}, loading:false, error:'', refresh, setData:vi.fn() });
+  let resolveLoad!: (value: unknown) => void;
+  let resolveRestore!: (value: unknown) => void;
+  vi.mocked(api).mockImplementationOnce(() => new Promise(resolve => { resolveLoad = resolve; }));
+  vi.mocked(post).mockImplementationOnce(() => new Promise(resolve => { resolveRestore = resolve; }));
+  const router=createMemoryRouter([{path:'/',element:<Home />}]);
+  render(<ConfigProvider theme={{token:{motion:false}}}><RouterProvider router={router}/></ConfigProvider>);
+  fireEvent.click(screen.getByRole('button',{name:/回收站/}));
+  const trash=await screen.findByRole('dialog',{name:'项目回收站'});
+  expect(await within(trash).findByText('正在读取回收站…')).toBeVisible();
+  expect(within(trash).queryByText('回收站是空的')).not.toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith('/trash/projects');
+  await act(async()=>resolveLoad({items:[{id:'p1',name:'误删的项目',contract_no:'HT-1',deleted_at:'2026-11-15T10:00:00Z'}]}));
+  const row=within(trash).getByRole('article',{name:'已删除项目 误删的项目'});
+  expect(within(row).getByText('合同号 HT-1')).toBeVisible();
+  const restore=within(row).getByRole('button',{name:/恢复项目/});
+  fireEvent.click(restore);
+  fireEvent.click(restore);
+  expect(restore).toBeDisabled();
+  expect(post).toHaveBeenCalledExactlyOnceWith('/projects/p1/restore');
+  await act(async()=>resolveRestore({ok:true}));
+  await waitFor(()=>expect(refresh).toHaveBeenCalledExactlyOnceWith(true));
+  expect(await within(trash).findByText('回收站是空的')).toBeVisible();
+  expect(within(trash).queryByText('误删的项目')).not.toBeInTheDocument();
+});
+
+it('回收站读取失败显示重试入口，重试后可以恢复项目', async () => {
+  mockSnapshot.mockReturnValue({data:{projects:[]},loading:false,error:'',refresh:vi.fn(),setData:vi.fn()});
+  vi.mocked(api).mockRejectedValueOnce(new Error('暂时无法连接')).mockResolvedValueOnce({items:[{id:'p1',name:'保留的项目'}]});
+  const router=createMemoryRouter([{path:'/',element:<Home />}]);
+  render(<ConfigProvider theme={{token:{motion:false}}}><RouterProvider router={router}/></ConfigProvider>);
+  fireEvent.click(screen.getByRole('button',{name:/回收站/}));
+  const trash=await screen.findByRole('dialog',{name:'项目回收站'});
+  expect(await within(trash).findByText('暂时无法连接')).toBeVisible();
+  expect(within(trash).queryByText('回收站是空的')).not.toBeInTheDocument();
+  fireEvent.click(within(trash).getByRole('button',{name:'重新加载'}));
+  expect(await within(trash).findByText('保留的项目')).toBeVisible();
+  expect(within(trash).queryByText('暂时无法连接')).not.toBeInTheDocument();
+  fireEvent.click(within(trash).getByRole('button',{name:/恢复项目/}));
+  await waitFor(()=>expect(post).toHaveBeenCalledExactlyOnceWith('/projects/p1/restore'));
 });

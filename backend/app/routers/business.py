@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.db import get_db
-from app.deps import get_current_user, require_admin, permission, recheck_user
+from app.deps import get_current_user, permission, recheck_user
 from app.models import (Project, ProjectStep, Vehicle, VehicleMark, VehicleRecord, WorkItem,
                         Issue, Document, Item, File, Template, TemplateRow, VehicleType, ChangeLog, User)
 from app.records import (KIND_MODELS, FIELDS, serialize, client_id, project_or_404, touch_project,
@@ -166,8 +166,8 @@ def patch_project(project_id: str, payload: dict = Body(...), db: Session = Depe
 
 
 @router.delete('/projects/{project_id}')
-@permission('admin')
-def delete_project(project_id: str, db: Session = Depends(get_db), user=Depends(require_admin)):
+@permission('authenticated')
+def delete_project(project_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     project = _project_write(db, user, project_id, include_deleted=True)
     if not project.deleted_at:
         project.deleted_at = utcnow()
@@ -178,8 +178,8 @@ def delete_project(project_id: str, db: Session = Depends(get_db), user=Depends(
 
 
 @router.post('/projects/{project_id}/restore')
-@permission('admin')
-def restore_project(project_id: str, db: Session = Depends(get_db), user=Depends(require_admin)):
+@permission('authenticated')
+def restore_project(project_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     project = _project_write(db, user, project_id, include_deleted=True)
     ensure_restorable(project)
     if project.deleted_at:
@@ -484,7 +484,7 @@ def history(project_id: str | None = None, user_id: str | None = None, before: i
         if log.action == 'delete' and model:
             row = db.get(model, log.row_id)
             if row and row.deleted_at and row.deleted_at >= utcnow() - timedelta(days=30):
-                data['can_restore'] = (log.kind != 'projects' or user.role == 'admin') and (not project or not project.deleted_at or log.kind == 'projects')
+                data['can_restore'] = not project or not project.deleted_at or log.kind == 'projects'
                 parent = None
                 if isinstance(row, VehicleRecord):
                     parent = db.get(Vehicle, row.vehicle_id)

@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Collapse,
+  Drawer,
   Form,
   Input,
   InputNumber,
@@ -18,6 +19,7 @@ import {
   DownOutlined,
   CheckCircleFilled,
   FolderOpenOutlined,
+  DeleteOutlined,
 } from "@ant-design/icons";
 import { api, post } from "../api/client";
 import {
@@ -30,6 +32,7 @@ import {
 } from "../api/types";
 import { useSnapshot } from "../sync/useSnapshot";
 import { EmptyState, Loading, PageTitle } from "../components/Shared";
+import ProjectTrash from "../components/ProjectTrash";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
@@ -140,12 +143,13 @@ export function ProjectCreate({
   );
 }
 export default function Home() {
-  const { data, loading, error } = useSnapshot<{
+  const { data, loading, error, refresh } = useSnapshot<{
     projects: OverviewProject[];
     rev: number;
   }>("/overview");
   const [expanded, setExpanded] = useState<string[]>([]),
-    [search, setSearch] = useState("");
+    [search, setSearch] = useState(""),
+    [trashOpen, setTrashOpen] = useState(false);
   const navigate = useNavigate();
   const projects = (data?.projects || []).filter((p) =>
     `${p.name} ${p.customer} ${p.contract_no}`
@@ -200,9 +204,9 @@ export default function Home() {
         title="项目总览"
         description="查看项目进展，及时处理事务、车辆、问题、资料和物品待办。"
         actions={
-          <ProjectCreate
+          <><Button icon={<DeleteOutlined />} onClick={() => setTrashOpen(true)}>回收站</Button><ProjectCreate
             onCreated={(id) => navigate(`/projects/${id}/plan`)}
-          />
+          /></>
         }
       />
       {error && data && <Alert type="warning" message={error} />}
@@ -385,6 +389,9 @@ export default function Home() {
       <div className="page-footnote">
         <span className="sync-dot" />改动自动同步 · 点击项目名称进入，展开待办明细查看未完成内容
       </div>
+      <Drawer title="项目回收站" open={trashOpen} onClose={() => setTrashOpen(false)} width={640} destroyOnClose>
+        <ProjectTrash onRestored={() => refresh(true)} />
+      </Drawer>
     </div>
   );
 }

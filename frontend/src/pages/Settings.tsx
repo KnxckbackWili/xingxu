@@ -13,6 +13,7 @@ import { api, download, patch, post, put } from "../api/client";
 import { dateText, list, type Row } from "../api/types";
 import EditableGrid from "../components/EditableGrid";
 import { CheckButton, PageTitle } from "../components/Shared";
+import ProjectTrash from "../components/ProjectTrash";
 export default function Settings() {
   const [tab, setTab] = useState("users");
   return (
@@ -46,7 +47,7 @@ export default function Settings() {
         ) : tab === "updates" ? (
           <Updates />
         ) : (
-          <Trash />
+          <div className="settings-content"><ProjectTrash /></div>
         )}
       </section>
     </>
@@ -467,48 +468,6 @@ function Updates() {
           }
         />
       )}
-    </div>
-  );
-}
-function Trash() {
-  const [rows, setRows] = useState<Row[]>([]),
-    [error, setError] = useState("");
-  const load = () =>
-    api("/trash/projects")
-      .then((x) => setRows(list(x)))
-      .catch((e) => setError(e.message));
-  useEffect(() => {
-    void load();
-  }, []);
-  return (
-    <div className="settings-content">
-      <p className="muted">项目删除后保留 30 天，超过期限由系统自动清理。</p>
-      {error && <Alert type="error" message={error} />}
-      <div className="backup-list">
-        {rows.map((r) => (
-          <div className="backup-row" key={r.id}>
-            <div>
-              <strong>{r.name}</strong>
-              <small>删除于 {dateText(r.deleted_at)}</small>
-            </div>
-            <Button
-              icon={<UndoOutlined />}
-              onClick={async () => {
-                try {
-                  await post(`/projects/${r.id}/restore`);
-                  await load();
-                  message.success("项目已恢复");
-                } catch (e) {
-                  message.error((e as Error).message);
-                }
-              }}
-            >
-              恢复项目
-            </Button>
-          </div>
-        ))}
-        {!rows.length && <div className="inline-empty">回收站是空的</div>}
-      </div>
     </div>
   );
 }

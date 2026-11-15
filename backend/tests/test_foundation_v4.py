@@ -31,8 +31,9 @@ def test_cross_origin_login_rejected():
         assert c.post('/api/auth/login',json={'username':'admin','password':'TestAdmin123!'},headers={'origin':'https://other.example'}).status_code==403
 
 def test_employee_cannot_enter_settings(employee_client):
-    for path in ('users','system/backups','system/updates','trash/projects'):
+    for path in ('users','system/backups','system/updates'):
         assert employee_client.get('/api/'+path).status_code==403
+    assert employee_client.get('/api/trash/projects').status_code==200
 
 def test_disable_revokes_existing_session(client,employee_client,employee):
     assert client.patch('/api/users/'+employee.id,json={'is_active':False}).status_code==200

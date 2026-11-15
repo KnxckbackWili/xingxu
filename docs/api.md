@@ -1,6 +1,6 @@
 # 接口、文件和 Excel
 
-接口统一在 `/api` 下，启用的账号可以操作所有项目内容；账号、系统设置与整个项目的删除恢复限管理员。登录使用 HttpOnly Cookie，浏览器写请求将 `agvpm_csrf` Cookie 的值放入 `X-CSRF-Token`。接口结构以运行实例 `/openapi.json` 为准。
+接口统一在 `/api` 下，启用的账号可以操作所有项目内容，包括删除项目、查看项目回收站和恢复30天内的项目；账号与系统设置限管理员。登录使用 HttpOnly Cookie，浏览器写请求将 `agvpm_csrf` Cookie 的值放入 `X-CSRF-Token`。接口结构以运行实例 `/openapi.json` 为准。
 
 |入口|用途|
 |---|---|
@@ -8,8 +8,8 @@
 |`GET /auth/me`、`PUT /auth/password`|当前账号与修改自己的密码|
 |`GET /overview`|全部项目的五类缺口和明细，支持ETag/304|
 |`POST /projects`|名称、合同号、客户、可选模板和初始台数；optional_row_ids 可选择可选事务|
-|`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和管理员软删除|
-|`POST /projects/{id}/restore`|管理员恢复30天内的项目|
+|`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和已登录成员软删除|
+|`POST /projects/{id}/restore`|已登录成员恢复30天内的项目|
 |`POST /projects/{id}/{kind}`|客户端UUID加业务字段，新增一条记录|
 |`PATCH/DELETE /projects/{id}/{kind}/{rid}`|按原值修改或软删除|
 |`POST …/{rid}/restore`、`PUT …/{kind}/order`|30天内恢复、按UUID列表排序|
@@ -20,7 +20,8 @@
 |`GET/POST /vehicle-types`、`PATCH/DELETE /vehicle-types/{id}`|车型名称、备注、启用状态|
 |`GET /history?project_id=&user_id=&before=`|倒序操作记录，每次最多100条|
 |`GET /people`|操作记录筛选使用的人员名称|
-|`/users`、`/trash/projects`、`/system/backups`、`/system/updates`|管理员设置|
+|`GET /trash/projects`|已登录成员查看30天内的已删除项目|
+|`/users`、`/system/backups`、`/system/updates`|管理员设置|
 |`GET /health`|无需登录的健康检查|
 
 记录 `kind` 为 `steps`、`vehicles`、`vehicle-records`、`work`、`issues`、`documents`、`items`。新增UUID用于重试去重；修改格式、409选择、同步规则见 [多人编辑](collaboration.md)。未知字段、错误归属和无效输入均被拒绝。操作记录没有修改或删除接口。

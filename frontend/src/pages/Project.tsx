@@ -211,9 +211,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   },
                   { key: "edit", label: "编辑项目信息" },
                   { key: "export", label: "导出整个项目" },
-                  ...(user.role === "admin"
-                    ? [{ key: "delete", label: "删除项目", danger: true }]
-                    : []),
+                  { key: "delete", label: "删除项目", danger: true },
                 ],
                 onClick: ({ key }) => {
                   if (key === "export") download(`${base}/export.xlsx`);
@@ -266,7 +264,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   if (key === "delete")
                     Modal.confirm({
                       title: "删除整个项目？",
-                      content: "项目会移入回收站，30 天内可恢复。",
+                      content: "项目会移入回收站，30 天内可从「项目总览 → 回收站」恢复。",
                       okText: "删除项目",
                       okButtonProps: { danger: true },
                       cancelText: "取消",
