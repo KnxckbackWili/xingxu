@@ -315,6 +315,7 @@ export function FileArea({
   ownerId,
   onRefresh,
   compact = false,
+  readOnly = false,
 }: {
   projectId: string;
   files: Row[];
@@ -322,9 +323,11 @@ export function FileArea({
   ownerId?: string;
   onRefresh: () => void;
   compact?: boolean;
+  readOnly?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const upload = async (selected: FileList | File[]) => {
+    if (readOnly) return;
     setBusy(true);
     try {
       for (const input of Array.from(selected)) {
@@ -352,7 +355,7 @@ export function FileArea({
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        void upload(e.dataTransfer.files);
+        if (!readOnly) void upload(e.dataTransfer.files);
       }}
     >
       {files.map((f) => (
@@ -383,7 +386,7 @@ export function FileArea({
             icon={<DownloadOutlined />}
             onClick={() => download(`/files/${f.id}`)}
           />
-          <Button
+          {!readOnly && <Button
             type="text"
             aria-label="删除文件"
             icon={<DeleteOutlined />}
@@ -413,10 +416,10 @@ export function FileArea({
                 message.error((e as Error).message);
               }
             }}
-          />
+          />}
         </div>
       ))}
-      <div className="file-upload-actions">
+      {!readOnly && <div className="file-upload-actions">
         <label className="file-button">
           <UploadOutlined />
           {busy ? "正在上传…" : "上传文件"}
@@ -447,7 +450,7 @@ export function FileArea({
         {!compact && (
           <span className="muted">也可拖放到这里 · 单个文件不超过 200 MB</span>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

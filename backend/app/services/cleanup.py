@@ -4,7 +4,7 @@ from pathlib import Path
 import fcntl,json,os,tempfile
 from sqlalchemy import select,delete
 from app import config
-from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,ItemMovement,File,TemplateAsset,Template,TemplateRow,VehicleType,now
+from app.models import Project,ProjectStep,Vehicle,VehicleMark,VehicleRecord,WorkItem,Issue,Document,Item,ItemMovement,File,TemplateAsset,Template,TemplateRow,VehicleType,SiteVisit,VisitTask,VisitCheck,now
 
 def _store_journal(path,values):
     fd,name=tempfile.mkstemp(prefix='.cleanup-',dir=config.DATA_DIR)
@@ -36,8 +36,12 @@ def _cleanup_locked(db,at):
     vehicle_ids=list(db.scalars(select(Vehicle.id).where(Vehicle.deleted_at<cutoff)))
     document_ids=list(db.scalars(select(Document.id).where((Document.deleted_at<cutoff)|(Document.vehicle_id.in_(vehicle_ids)))))
     issue_ids=list(db.scalars(select(Issue.id).where(Issue.deleted_at<cutoff)))
+    visit_ids=list(db.scalars(select(SiteVisit.id).where(SiteVisit.deleted_at<cutoff)))
+    task_ids=list(db.scalars(select(VisitTask.id).where((VisitTask.deleted_at<cutoff)|(VisitTask.visit_id.in_(visit_ids)))))
+    check_ids=list(db.scalars(select(VisitCheck.id).where((VisitCheck.deleted_at<cutoff)|(VisitCheck.task_id.in_(task_ids)))))
     doomed=db.scalars(select(File).where((File.deleted_at<cutoff)|(File.project_id.in_(project_ids))|((File.owner_kind=='document')&File.owner_id.in_(document_ids))|((File.owner_kind=='issue')&File.owner_id.in_(issue_ids)))).all()
     doomed += db.scalars(select(TemplateAsset).where((TemplateAsset.deleted_at<cutoff)|(TemplateAsset.template_id.in_(template_ids)))).all()
+    doomed += db.scalars(select(File).where(((File.owner_kind=='visit-task')&File.owner_id.in_(task_ids))|((File.owner_kind=='visit-check')&File.owner_id.in_(check_ids)))).all()
     for f in doomed:
         pending.add(f.storage_path);db.delete(f)
     # Persist before commit. After a crash, an entry is only unlinked when its
@@ -45,7 +49,7 @@ def _cleanup_locked(db,at):
     _store_journal(journal,pending)
     db.flush()
     db.execute(delete(Document).where(Document.id.in_(document_ids)))
-    for cls in (VehicleRecord,VehicleMark,Issue,WorkItem,Document,ItemMovement,Item,Vehicle,ProjectStep,TemplateRow,TemplateAsset,Template,VehicleType,Project):
+    for cls in (VisitCheck,VisitTask,SiteVisit,VehicleRecord,VehicleMark,Issue,WorkItem,Document,ItemMovement,Item,Vehicle,ProjectStep,TemplateRow,TemplateAsset,Template,VehicleType,Project):
         db.execute(delete(cls).where(cls.deleted_at<cutoff))
     db.commit()
     remaining=set();removed=0

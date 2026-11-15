@@ -57,9 +57,10 @@ import Person from "../components/Person";
 import RequirementDetails from "../components/RequirementDetails";
 import SiteItems from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
+import SiteVisits from "../components/SiteVisits";
 export default function ProjectPage({ user }: { user: User }) {
   const { id = "", tab = "plan" } = useParams();
-  const kind = tab === "plan" ? "plan" : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
+  const kind = tab === "plan" || tab === "visits" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
   const { data, refresh, loading, error } = useSnapshot<Snapshot>(
@@ -297,6 +298,7 @@ export default function ProjectPage({ user }: { user: User }) {
       <section className="surface project-surface">
         <nav className="project-tabs" aria-label="项目内容">
           <Link className={kind === "plan" ? "active" : ""} aria-current={kind === "plan" ? "page" : undefined} to={`/projects/${id}/plan`}>事务</Link>
+          <Link className={kind === "visits" ? "active" : ""} aria-current={kind === "visits" ? "page" : undefined} to={`/projects/${id}/visits`}>进退场<span>{d.site_visits?.length || 0}</span></Link>
           {kinds.map((k) => (
             <Link
               key={k}
@@ -309,7 +311,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </Link>
           ))}
         </nav>
-        {kind !== "plan" && <Toolbar
+        {kind !== "plan" && kind !== "visits" && <Toolbar
           only={only}
           setOnly={(v) => setParams(v ? { pending: "1" } : {})}
           exportPath={`${base}/export.xlsx?kind=${kind}`}
@@ -337,6 +339,7 @@ export default function ProjectPage({ user }: { user: User }) {
           }
         />}
         {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => void refresh(true)} />}
+        {kind === "visits" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
         {kind === "vehicles" && (
           <>
             <div className="section-hint">
@@ -597,6 +600,7 @@ export default function ProjectPage({ user }: { user: User }) {
         )}
         {kind === "documents" && (
           <div className="documents-content">
+            {!!d.site_visits?.length && <p className="muted">车辆参数、调度与地图备份，以及历次点检照片，按批次保存在 <Link to={`${base}/visits`}>进退场记录</Link> 中。</p>}
             <h3>
               要交的资料{" "}
               <span className="count-label">{d.documents.length}</span>

@@ -404,10 +404,84 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_item_movements_loan_id'), ['loan_id'], unique=False)
         batch_op.create_index(batch_op.f('ix_item_movements_project_id'), ['project_id'], unique=False)
 
+    op.create_table('site_visits',
+        sa.Column('project_id', sa.String(length=36), nullable=False),
+        sa.Column('sequence', sa.Integer(), nullable=False),
+        sa.Column('entered_on', sa.String(length=10), nullable=False),
+        sa.Column('entry_note', sa.Text(), nullable=False),
+        sa.Column('departure_on', sa.String(length=10), nullable=False),
+        sa.Column('departure_reason', sa.Text(), nullable=False),
+        sa.Column('status', sa.String(length=30), nullable=False),
+        sa.Column('vehicles', sa.JSON(), nullable=False),
+        sa.Column('id', sa.String(length=36), nullable=False, primary_key=True),
+        sa.Column('created_at', sa.DateTime(), nullable=False),
+        sa.Column('created_by', sa.String(length=36), nullable=True),
+        sa.Column('updated_at', sa.DateTime(), nullable=False),
+        sa.Column('deleted_at', sa.DateTime(), nullable=True),
+        sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('project_id','sequence'),
+    )
+    op.create_index('ix_site_visits_deleted_at', 'site_visits', ['deleted_at'], unique=False)
+    op.create_index('ix_site_visits_project_id', 'site_visits', ['project_id'], unique=False)
+    op.create_table('visit_tasks',
+        sa.Column('project_id', sa.String(length=36), nullable=False),
+        sa.Column('visit_id', sa.String(length=36), nullable=False),
+        sa.Column('phase', sa.String(length=20), nullable=False),
+        sa.Column('kind', sa.String(length=20), nullable=False),
+        sa.Column('name', sa.String(length=200), nullable=False),
+        sa.Column('vehicle_id', sa.String(length=36), nullable=True),
+        sa.Column('vehicle_no', sa.String(length=200), nullable=False),
+        sa.Column('required', sa.Boolean(), nullable=False),
+        sa.Column('done', sa.Boolean(), nullable=False),
+        sa.Column('done_by', sa.String(length=36), nullable=True),
+        sa.Column('done_at', sa.DateTime(), nullable=True),
+        sa.Column('note', sa.Text(), nullable=False),
+        sa.Column('sort_order', sa.Integer(), nullable=False),
+        sa.Column('id', sa.String(length=36), nullable=False, primary_key=True),
+        sa.Column('created_at', sa.DateTime(), nullable=False),
+        sa.Column('created_by', sa.String(length=36), nullable=True),
+        sa.Column('updated_at', sa.DateTime(), nullable=False),
+        sa.Column('deleted_at', sa.DateTime(), nullable=True),
+        sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['vehicle_id'], ['vehicles.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['visit_id'], ['site_visits.id'], ondelete='CASCADE'),
+    )
+    op.create_index('ix_visit_tasks_deleted_at', 'visit_tasks', ['deleted_at'], unique=False)
+    op.create_index('ix_visit_tasks_project_id', 'visit_tasks', ['project_id'], unique=False)
+    op.create_index('ix_visit_tasks_vehicle_id', 'visit_tasks', ['vehicle_id'], unique=False)
+    op.create_index('ix_visit_tasks_visit_id', 'visit_tasks', ['visit_id'], unique=False)
+    op.create_table('visit_checks',
+        sa.Column('project_id', sa.String(length=36), nullable=False),
+        sa.Column('task_id', sa.String(length=36), nullable=False),
+        sa.Column('check_key', sa.String(length=50), nullable=False),
+        sa.Column('name', sa.String(length=200), nullable=False),
+        sa.Column('description', sa.Text(), nullable=False),
+        sa.Column('required', sa.Boolean(), nullable=False),
+        sa.Column('safety', sa.Boolean(), nullable=False),
+        sa.Column('result', sa.String(length=20), nullable=False),
+        sa.Column('note', sa.Text(), nullable=False),
+        sa.Column('checked_by', sa.String(length=36), nullable=True),
+        sa.Column('checked_at', sa.DateTime(), nullable=True),
+        sa.Column('sort_order', sa.Integer(), nullable=False),
+        sa.Column('id', sa.String(length=36), nullable=False, primary_key=True),
+        sa.Column('created_at', sa.DateTime(), nullable=False),
+        sa.Column('created_by', sa.String(length=36), nullable=True),
+        sa.Column('updated_at', sa.DateTime(), nullable=False),
+        sa.Column('deleted_at', sa.DateTime(), nullable=True),
+        sa.ForeignKeyConstraint(['task_id'], ['visit_tasks.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('task_id','check_key'),
+    )
+    op.create_index('ix_visit_checks_deleted_at', 'visit_checks', ['deleted_at'], unique=False)
+    op.create_index('ix_visit_checks_project_id', 'visit_checks', ['project_id'], unique=False)
+    op.create_index('ix_visit_checks_task_id', 'visit_checks', ['task_id'], unique=False)
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
+    op.drop_table('visit_checks')
+    op.drop_table('visit_tasks')
+    op.drop_table('site_visits')
 # ### commands auto generated by Alembic - please adjust! ###
     with op.batch_alter_table('item_movements', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_item_movements_project_id'))

@@ -52,10 +52,16 @@ def project_snapshot(db, project):
         VehicleMark.deleted_at.is_(None)).all()] if vehicle_ids and step_ids else []
     document_ids = {d['id'] for d in result['documents']}
     issue_ids = {i['id'] for i in result['issues']}
+    from app.services.site_visits import visit_snapshot
+    result.update(visit_snapshot(db, project.id))
+    visit_task_ids = {r['id'] for r in result['visit_tasks']}
+    visit_check_ids = {r['id'] for r in result['visit_checks']}
     result['files'] = [serialize(file) for file in _rows(db, File, project.id)
                        if file.owner_kind == 'other'
                        or (file.owner_kind == 'document' and file.owner_id in document_ids)
-                       or (file.owner_kind == 'issue' and file.owner_id in issue_ids)]
+                       or (file.owner_kind == 'issue' and file.owner_id in issue_ids)
+                       or (file.owner_kind == 'visit-task' and file.owner_id in visit_task_ids)
+                       or (file.owner_kind == 'visit-check' and file.owner_id in visit_check_ids)]
     from app.routers.inventory import movement_snapshot
     result['item_movements'] = movement_snapshot(db, project.id, {r['id'] for r in result['items']})
     result['users'] = [{'id': u.id, 'display_name': u.display_name} for u in db.query(User).all()]
@@ -63,7 +69,7 @@ def project_snapshot(db, project):
     for rows in result.values():
         if isinstance(rows, list):
             for row in rows:
-                for field in ('created_by', 'done_by', 'arrived_by', 'closed_by'):
+                for field in ('created_by', 'done_by', 'arrived_by', 'closed_by', 'checked_by'):
                     if field in row:
                         row[field + '_name'] = names.get(row[field], '历史成员') if row[field] else ''
     return result

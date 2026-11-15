@@ -195,6 +195,50 @@ class VehicleType(Record, Base):
     note = Column(Text, nullable=False, default='')
     is_enabled = Column(Boolean, nullable=False, default=True)
     sort_order = Column(Integer, nullable=False, default=0)
+class SiteVisit(Record, Base):
+    __tablename__ = 'site_visits'
+    __table_args__ = (UniqueConstraint('project_id', 'sequence'),)
+    project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False)
+    entered_on = Column(String(10), nullable=False)
+    entry_note = Column(Text, nullable=False, default='')
+    departure_on = Column(String(10), nullable=False, default='')
+    departure_reason = Column(Text, nullable=False, default='')
+    status = Column(String(30), nullable=False, default='on_site')
+    vehicles = Column(JSON, nullable=False, default=list)
+
+class VisitTask(Record, Base):
+    __tablename__ = 'visit_tasks'
+    project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    visit_id = Column(String(36), ForeignKey('site_visits.id', ondelete='CASCADE'), nullable=False, index=True)
+    phase = Column(String(20), nullable=False)
+    kind = Column(String(20), nullable=False)
+    name = Column(String(200), nullable=False)
+    vehicle_id = Column(String(36), ForeignKey('vehicles.id', ondelete='SET NULL'), nullable=True, index=True)
+    vehicle_no = Column(String(200), nullable=False, default='')
+    required = Column(Boolean, nullable=False, default=True)
+    done = Column(Boolean, nullable=False, default=False)
+    done_by = Column(String(36), nullable=True)
+    done_at = Column(DateTime, nullable=True)
+    note = Column(Text, nullable=False, default='')
+    sort_order = Column(Integer, nullable=False, default=0)
+
+class VisitCheck(Record, Base):
+    __tablename__ = 'visit_checks'
+    __table_args__ = (UniqueConstraint('task_id', 'check_key'),)
+    project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    task_id = Column(String(36), ForeignKey('visit_tasks.id', ondelete='CASCADE'), nullable=False, index=True)
+    check_key = Column(String(50), nullable=False)
+    name = Column(String(200), nullable=False)
+    description = Column(Text, nullable=False, default='')
+    required = Column(Boolean, nullable=False, default=True)
+    safety = Column(Boolean, nullable=False, default=False)
+    result = Column(String(20), nullable=False, default='pending')
+    note = Column(Text, nullable=False, default='')
+    checked_by = Column(String(36), nullable=True)
+    checked_at = Column(DateTime, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+
 class ChangeLog(Base):
     __tablename__ = 'change_logs'
     __table_args__ = (Index('ix_change_logs_project_seq','project_id','seq'),)

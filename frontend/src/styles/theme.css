@@ -515,6 +515,7 @@ h3 {
   gap: 28px;
   padding: 0 22px;
   border-bottom: 1px solid var(--agv-border-soft);
+  overflow-x: auto;
 }
 .project-tabs > a,
 .project-tabs > button {
@@ -528,6 +529,7 @@ h3 {
   align-items: center;
   font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
   font-size: 14px;
 }
 .project-tabs .active {
@@ -1643,9 +1645,8 @@ tr:hover td {
     margin-bottom: 12px;
   }
   .project-tabs {
-    gap: 0;
-    justify-content: space-between;
-    padding: 0 10px;
+    gap: 16px;
+    padding: 0 12px;
   }
   .project-tabs > a,
   .project-tabs > button {

@@ -83,6 +83,8 @@ def touch_project(db, project):
 
 
 def row_label(row):
+    if type(row).__name__ == 'SiteVisit':
+        return f'第 {row.sequence} 次进场'
     return str(getattr(row, 'name', None) or getattr(row, 'vehicle_no', None)
                or getattr(row, 'description', None) or getattr(row, 'content', None)
                or getattr(row, 'filename', None) or getattr(row, 'id', ''))[:500]

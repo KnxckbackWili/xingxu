@@ -35,6 +35,23 @@ export const labels: Record<string, string> = {
   "vehicle-types": "车型",
   "template-rows": "模板事务",
   "item-movements": "物品流转",
+  "site-visits": "进退场批次",
+  "visit-tasks": "进退场事务",
+  "visit-checks": "车辆点检",
+  site_visits: "进退场批次",
+  visit_tasks: "进退场事务",
+  visit_checks: "车辆点检",
+  entered_on: "进场日期",
+  entry_note: "进场说明",
+  departure_on: "撤场日期",
+  departure_reason: "撤场原因",
+  result: "检查结果",
+  checked_at: "检查时间",
+  checked_by: "检查人",
+  status: "状态",
+  phase: "进退场分组",
+  sequence: "进场次数",
+  check_key: "检查项标识",
   files: "文件",
   users: "账号",
   name: "名称",
@@ -89,7 +106,41 @@ export interface Snapshot {
   files: Row[];
   rev: number;
   users?: Row[];
+  site_visits?: SiteVisit[];
+  visit_tasks?: VisitTask[];
+  visit_checks?: VisitCheck[];
 }
+export type SiteVisit = Row & {
+  sequence: number;
+  status: "on_site" | "preparing_departure" | "departed";
+  entered_on: string;
+  entry_note: string;
+  departure_on?: string;
+  departure_reason?: string;
+  vehicles: { id: string; vehicle_no: string; model?: string }[];
+};
+export type VisitTask = Row & {
+  visit_id: string;
+  phase: "entry" | "departure";
+  kind: "handover" | "inspection" | "backup" | "custom";
+  name: string;
+  vehicle_id?: string | null;
+  vehicle_no?: string;
+  required: boolean;
+  done: boolean;
+  note: string;
+  sort_order: number;
+};
+export type VisitCheck = Row & {
+  task_id: string;
+  check_key: string;
+  name: string;
+  description: string;
+  required: boolean;
+  safety: boolean;
+  result: "pending" | "normal" | "abnormal" | "unable";
+  note: string;
+};
 export type OverviewProject = Project & {
   gaps: Record<Kind, number>;
   totals: Record<string, number>;

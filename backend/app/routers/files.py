@@ -38,7 +38,11 @@ def file_path(row):
     return path
 
 
-def validate_owner(db, pid, kind, oid):
+def validate_owner(db, pid, kind, oid, *, writable=False):
+    if kind in {'visit-task', 'visit-check'}:
+        from app.services.site_visits import validate_attachment_owner
+        validate_attachment_owner(db, pid, kind, oid, writable=writable)
+        return
     if kind == "other":
         if oid:
             raise HTTPException(422, "其他文件不能指定资料或问题")
@@ -57,7 +61,7 @@ def validate_owner(db, pid, kind, oid):
 @permission("authenticated")
 async def upload_file(pid: str, file: UploadFile = Upload(...), owner_kind: str = Form("other"), owner_id: str = Form(""), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     project_or_404(db, pid)
-    validate_owner(db, pid, owner_kind, owner_id)
+    validate_owner(db, pid, owner_kind, owner_id, writable=True)
     filename = clean_filename(file.filename)
     fid = str(uuid4())
     folder = config.DATA_DIR / "uploads" / pid
@@ -86,7 +90,7 @@ async def upload_file(pid: str, file: UploadFile = Upload(...), owner_kind: str 
             raise HTTPException(401, "登录已失效，文件未保存")
         actor._session_version = actor_version
         recheck_user(db, actor)
-        validate_owner(db, pid, owner_kind, owner_id)
+        validate_owner(db, pid, owner_kind, owner_id, writable=True)
         mime = "application/octet-stream"
         if head.startswith(b"%PDF-"):
             mime = "application/pdf"
@@ -121,7 +125,7 @@ def get_file(db, fid, *, deleted=False, lock=False):
     db.refresh(row)
     if row.deleted_at and not deleted:
         raise HTTPException(404, "文件不存在")
-    validate_owner(db, row.project_id, row.owner_kind, row.owner_id)
+    validate_owner(db, row.project_id, row.owner_kind, row.owner_id, writable=lock)
     return row, project
 
 

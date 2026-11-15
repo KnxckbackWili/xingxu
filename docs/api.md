@@ -27,7 +27,7 @@
 
 ## 文件
 
-`POST /projects/{id}/files` 接收 multipart `file`、`owner_kind`（document/issue/other）、`owner_id`。其他文件不传 owner_id。关联资料或问题必须存在且属于这个项目。
+`POST /projects/{id}/files` 接收 multipart `file`、`owner_kind`（document/issue/visit-task/visit-check/other）、`owner_id`。其他文件不传 owner_id。关联资料、问题、进退场事务或点检项必须存在且属于这个项目。已完成的进退场事务需要先重新编辑才能变更附件；已撤场批次的附件只读，仍可下载。
 
 默认单个文件200MB，`MAX_UPLOAD_MB` 可设置正整数上限。按块写入磁盘，失败清除未提交原件；磁盘使用UUID，不使用客户端路径。活动网页和可执行文件被拒绝，图片类型按实际文件头判断。
 
@@ -35,7 +35,7 @@
 
 ## 普通 Excel
 
-`GET /projects/{id}/export.xlsx` 导出六张表：车辆、车辆记录、工作、问题、资料、物品。`?kind=vehicles|vehicle-records|work|issues|documents|items` 导出单页签；车辆额外包含每个环节的完成状态、操作者和时间。资料表导出文件名，原始文件仍通过下载接口取得。
+`GET /projects/{id}/export.xlsx` 导出车辆、车辆记录、工作、问题、资料、物品六张表；项目已有进退场批次时，再追加下文说明的四张进退场表。`?kind=vehicles|vehicle-records|work|issues|documents|items` 导出单页签；车辆额外包含每个环节的完成状态、操作者和时间。资料表导出文件名，原始文件仍通过下载接口取得。
 
 车辆、工作、资料和物品支持 `POST /projects/{id}/import/{kind}?preview=1`，multipart上传.xlsx。预览返回新增、更新、错误行、未知车型、数据样例和修订号。确认后重传同一文件，使用 `preview=0&expected_rev=<修订号>`；项目已经变化时要求重新预览。任何错误行使整批拒绝，成功时同一事务保存。可选 `add_models=true` 将未知车型加入车型库。
 
@@ -66,3 +66,25 @@
 新建 `document` 资料清单时若未提供文件要求，会保存一份同名资料。`PATCH files=[]` 会拒绝并提示至少保留一份；旧数据中的空数组仍按原值读取并兼容生成同名资料。整项编辑可以一次提交多个字段，任何一项原值冲突都不会部分写入。
 
 移动上级或重命名时，清理子树中复制自原父项的冗余 `stage` 并记录审计；不同的自定义阶段保留。空阶段沿父项继承，有子项的根事项可用名称作为默认分组。
+
+## 进退场、逐项点检与参数备份
+
+项目快照提供 `site_visits`、`visit_tasks`、`visit_checks`，与当前项目的文件共用权限、审计与修订号。进退场对象不加入普通 `kind` 增删改接口，避免绕过归档和完成条件。
+
+|入口|用途|
+|---|---|
+|`GET /projects/{pid}/site-visits/export.xlsx`|独立导出进退场批次、事务、逐项点检和备份与附件索引四张表|
+|`POST /projects/{pid}/site-visits`|客户端UUID、`entered_on`、`entry_note`、`vehicle_ids`，登记下一批次；省略车辆列表为当前全部车辆|
+|`PATCH /projects/{pid}/site-visits/{vid}`|按原值修改未归档批次的进场/撤场日期和说明；不能修改名单、序号或状态|
+|`POST /projects/{pid}/site-visits/{vid}/prepare-departure`|`departure_on`、`reason`，生成当次撤场事务与备份要求|
+|`POST /projects/{pid}/site-visits/{vid}/complete-departure`|校验必做撤场事务和实际附件，完成撤场并归档|
+|`POST /projects/{pid}/site-visits/{vid}/tasks`|客户端UUID、名称、`phase`、可选车辆和`required`，补充临时事务|
+|`PATCH /projects/{pid}/visit-tasks/{tid}`|按原值修改事务说明|
+|`PUT /projects/{pid}/visit-tasks/{tid}/done`|`{done:true/false}` 确认完成或重新编辑，后端检查实际点检结果与备份文件|
+|`PATCH /projects/{pid}/visit-checks/{cid}`|使用`from/to`同时保存`result`和`note`，冲突时整次拒绝|
+
+批次状态为 `on_site/preparing_departure/departed`，事务阶段为 `entry/departure`。同一项目仅一个未撤场批次，撤场日期不能早于进场日期，再次进场不能早于上次撤场。批次UUID和准备撤场请求可安全重试，不重复生成事务。登记时保留车辆编号与型号快照，车辆后来删除不抹去历史记录。
+
+点检结果为 `pending/normal/abnormal/unable`。完成点检事务时，必做项必须已有结果；异常项需要说明和有效图片，无法检查需要说明。记录异常或无法检查不等于检查通过。参数备份事务至少有一个有效附件才能完成，每台车参数、项目调度文件和地图文件分别留存。批次归档后禁止修改事务、点检、附件，包括从通用文件接口删除或恢复。
+
+整项目 Excel 导出包含进退场批次、事务、逐项点检以及备份与附件索引。索引包含上传人、时间、文件编号与校验值，原文件通过认证下载接口取得。

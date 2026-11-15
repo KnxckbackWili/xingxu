@@ -66,6 +66,11 @@ def export_project(pid: str, kind: str = "", user: User = Depends(get_current_us
                     row[prefix + "_by"] = names.get(mark.done_by, "") if mark else ""
                     row[prefix + "_at"] = mark.done_at.isoformat() + "Z" if mark else ""
         sheets.append((SHEET_NAMES[k], columns, rows))
+    if not kind:
+        from app.services.site_visits import export_visit_sheets
+        visit_sheets = export_visit_sheets(db, pid)
+        if visit_sheets[0][2]:
+            sheets.extend(visit_sheets)
     data = workbook_bytes(sheets)
     return xlsx_response(data, f"{project.name}-{SHEET_NAMES.get(kind, '项目资料')}.xlsx")
 
