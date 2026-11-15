@@ -121,50 +121,90 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   const nodes = flatten(roots);
   const [selectedKey, setSelectedKey] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const selected = nodes.find(n => n.key === selectedKey) || nodes.find(n => n.kind === 'work' || n.kind === 'step') || nodes[0];
+  const supportingFiles = new Set([
+    ...data.documents.map(doc => doc.blank_file_id),
+    ...[...data.work, ...data.steps].flatMap(row => (row.reference_docs || []).map((ref: Row) => ref.file_id)),
+  ].filter(Boolean));
+  const submittedFiles = files.filter(file => !file.deleted_at && !supportingFiles.has(file.id));
+  const hasSubmission = (doc: Row) => submittedFiles.some(file => file.owner_kind === 'document' && file.owner_id === doc.id);
+  const stateFor = (node: ProjectNode) => {
+    const pendingDocuments = node.documents.filter(doc => doc.required !== false && !hasSubmission(doc)).length;
+    const pendingItems = node.items.filter(item => !item.arrived).length;
+    const gaps = [pendingDocuments ? `资料待交 ${pendingDocuments}` : '', pendingItems ? `待到货 ${pendingItems}` : ''].filter(Boolean);
+    if (node.kind === 'work') return { label: node.row?.done ? '已完成' : '待办', pending: !node.row?.done || !!gaps.length, gaps };
+    if (node.kind === 'step') {
+      const done = data.vehicles.filter(vehicle => data.marks.some(mark => mark.vehicle_id === vehicle.id && mark.step_id === node.row?.id && !mark.deleted_at)).length;
+      return { label: data.vehicles.length ? `已做 ${done} / ${data.vehicles.length} 台` : '暂无车辆', pending: !data.vehicles.length || done < data.vehicles.length || !!gaps.length, gaps };
+    }
+    if (node.kind === 'item') return { label: node.row?.arrived ? '已到货' : '待到货', pending: !node.row?.arrived || !!pendingDocuments, gaps };
+    if (node.kind === 'document') return { label: `已提交 ${node.documents.filter(hasSubmission).length} / ${node.documents.length}`, pending: !!pendingDocuments, gaps: [] };
+    return { label: '', pending: false, gaps: [] };
+  };
+  const states = new Map(nodes.map(node => [node.key, stateFor(node)]));
+  const pendingCount = nodes.filter(node => node.kind !== 'group' && states.get(node.key)?.pending).length;
+  const actionableCount = nodes.filter(node => node.kind !== 'group').length;
   const select = (node: ProjectNode) => { setSelectedKey(node.key); setMobileDetail(true); };
   const term = keyword.trim().toLowerCase();
-  const matches = (node: ProjectNode): boolean => !term || `${node.number} ${node.name} ${node.documents.map(d => d.name).join(' ')} ${node.items.map(item => item.name).join(' ')} ${(node.row?.reference_docs || []).map((ref: Row) => ref.name).join(' ')}`.toLowerCase().includes(term) || node.children.some(matches);
-  const render = (items: ProjectNode[]) => items.filter(matches).map(node => <li key={node.key}>
+  const matches = (node: ProjectNode): boolean => !term || `${node.number} ${node.name} ${node.row?.chapter || ''} ${node.documents.map(d => d.name).join(' ')} ${node.items.map(item => item.name).join(' ')} ${(node.row?.reference_docs || []).map((ref: Row) => ref.name).join(' ')}`.toLowerCase().includes(term);
+  const filterNodes = (items: ProjectNode[]): ProjectNode[] => items.flatMap(node => {
+    const children = filterNodes(node.children);
+    return (node.kind !== 'group' && matches(node) && (!pendingOnly || states.get(node.key)?.pending)) || children.length
+      || (node.kind === 'group' && !pendingOnly && matches(node)) ? [{ ...node, children }] : [];
+  });
+  const visibleRoots = filterNodes(roots);
+  const visibleNodes = flatten(visibleRoots);
+  const selected = visibleNodes.find(node => node.key === selectedKey) || visibleNodes.find(node => node.kind !== 'group') || visibleNodes[0];
+  const render = (items: ProjectNode[]) => items.map(node => <li key={node.key}>
     <div className={`project-outline-line ${selected?.key === node.key ? 'is-selected' : ''}`}>
       {node.children.length > 0 ? <button className="project-outline-toggle" aria-label={`${collapsed.has(node.key) ? '展开' : '收起'} ${node.name}`} onClick={() => setCollapsed(old => {
         const next = new Set(old); next.has(node.key) ? next.delete(node.key) : next.add(node.key); return next;
       })}>{collapsed.has(node.key) && !term ? <RightOutlined /> : <DownOutlined />}</button> : <span className="project-outline-spacer" />}
       <button className="project-outline-select" aria-label={`查看${navigationLabel(node)} ${node.number} ${node.name}`.replace(/\s+/g, ' ').trim()} aria-current={selected?.key === node.key ? 'true' : undefined} onClick={() => select(node)}>
-        <span className="project-outline-number">{node.number}</span><span>{node.name}</span>
-        {node.kind === 'step' && <small>每车</small>}
+        <span className="project-outline-node-name"><span className="project-outline-number">{node.number}</span><span>{node.name}</span></span>
+        {node.kind !== 'group' && <span className={`project-outline-node-state ${states.get(node.key)?.pending ? 'is-pending' : 'is-complete'}`}>
+          <span>{states.get(node.key)?.label}</span>{states.get(node.key)?.gaps.map(gap => <span key={gap}>{gap}</span>)}
+        </span>}
       </button>
     </div>
     {node.children.length > 0 && (!collapsed.has(node.key) || term) && <ul>{render(node.children)}</ul>}
   </li>);
-  if (!selected) return <EmptyState title="还没有实施事务" description="从模板创建项目，或在工作、车辆和资料页添加内容。" action={<Link to={`/projects/${data.project.id}/work`}>添加工作</Link>} />;
-  const row = selected.row;
-  const documents = row && (selected.kind === 'work' || selected.kind === 'step')
-    ? data.documents.filter(doc => selected.kind === 'work' ? doc.work_id === row.id : doc.step_id === row.id)
-    : selected.documents;
+  if (!nodes.length) return <EmptyState title="还没有实施事务" description="从模板创建项目，或在工作、车辆和资料页添加内容。" action={<Link to={`/projects/${data.project.id}/work`}>添加工作</Link>} />;
+  const row = selected?.row;
+  const documents = selected?.documents || [];
+  const completedVehicles = row ? data.vehicles.filter(vehicle => data.marks.some(mark => mark.vehicle_id === vehicle.id && mark.step_id === row.id && !mark.deleted_at)).length : 0;
   return <div className={`project-outline-workspace ${mobileDetail ? 'show-detail' : ''}`}>
     <aside className="project-outline-nav" aria-label="项目分类与事务">
-      <div className="project-outline-search"><strong>分类与事务</strong><Input aria-label="查找项目事务" prefix={<SearchOutlined />} value={keyword} onChange={e => setKeyword(e.target.value)} allowClear placeholder="查找事务、资料或物品" /></div>
-      <ul className="project-outline-tree">{render(roots)}</ul>
-      {term && !roots.some(matches) && <p className="muted">没有找到匹配内容</p>}
+      <div className="project-outline-search"><div className="project-outline-nav-heading"><strong>分类与事务</strong><span>{actionableCount} 项</span></div><Input aria-label="查找项目事务" prefix={<SearchOutlined />} value={keyword} onChange={e => setKeyword(e.target.value)} allowClear placeholder="查找事务、资料或物品" />
+        <div className="project-outline-filters" role="group" aria-label="筛选事务状态">
+          <button aria-pressed={!pendingOnly} onClick={() => setPendingOnly(false)}>全部 <span>{actionableCount}</span></button>
+          <button aria-pressed={pendingOnly} onClick={() => setPendingOnly(true)}>待完成 <span>{pendingCount}</span></button>
+        </div>
+      </div>
+      <ul className="project-outline-tree">{render(visibleRoots)}</ul>
+      {!visibleRoots.length && <p className="project-outline-no-results">{term ? '没有找到匹配内容' : '所有事务均已完成'}</p>}
     </aside>
-    <section className="project-outline-detail" aria-label="当前事务内容" key={selected.key}>
+    {selected ? <section className="project-outline-detail" aria-label="当前事务内容" key={selected.key}>
       <Button className="project-outline-back" type="text" icon={<ArrowLeftOutlined />} onClick={() => setMobileDetail(false)}>返回分类与事务</Button>
-      <div className="project-outline-title"><span className="muted">{selected.number}</span><h2>{selected.name}</h2><Tag>{kindLabels[selected.kind]}</Tag></div>
       {row?.chapter && <p className="project-outline-path">{row.chapter}</p>}
+      <div className="project-outline-title"><span className="project-outline-heading-number">{selected.number}</span><h2>{selected.name}</h2></div>
+      <div className="project-outline-meta"><Tag>{kindLabels[selected.kind]}</Tag>{selected.kind !== 'group' && <span className={states.get(selected.key)?.pending ? 'project-state-pending' : 'project-state-complete'}>{states.get(selected.key)?.label}</span>}</div>
       {row?.note && <p className="requirement-note">{row.note}</p>}
-      {row && selected.kind === 'work' && <div className="project-outline-status"><CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={row.done_by_name} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} /><span>{row.done ? '这件事已完成' : '完成后在这里打勾'}</span></div>}
-      {row && selected.kind === 'step' && <section className="project-outline-vehicles" aria-label="逐车执行进度"><h3>执行进度</h3>{data.vehicles.length ? data.vehicles.map(vehicle => {
-        const mark = data.marks.find(m => m.vehicle_id === vehicle.id && m.step_id === row.id);
-        return <div key={vehicle.id}><span>{vehicle.vehicle_no}</span><CheckButton checked={!!mark} label={`${vehicle.vehicle_no} ${row.name}`} by={mark?.done_by_name} date={mark?.done_at} onChange={done => onMark(vehicle.id, row.id, done)} /></div>;
-      }) : <p className="muted">还没有车辆。<Link to={`/projects/${data.project.id}/vehicles`}>添加车辆</Link></p>}</section>}
+      {row && selected.kind === 'work' && <div className={`project-outline-status ${row.done ? 'is-complete' : ''}`}><CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={row.done_by_name} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} /><div><strong>{row.done ? '事务已完成' : '确认完成事务'}</strong><span>{row.done ? '需要继续处理时，可取消勾选' : '完成这项工作后勾选，项目进度会同步更新'}</span></div></div>}
+      {row && selected.kind === 'step' && <section className="project-outline-vehicles" aria-label="逐车执行进度"><div className="project-outline-section-heading"><h3>逐车执行</h3><span>已完成 <strong>{completedVehicles}</strong> / {data.vehicles.length} 台</span></div>{data.vehicles.length ? <>
+        <div className="project-outline-progress" role="progressbar" aria-label="车辆完成进度" aria-valuenow={completedVehicles} aria-valuemin={0} aria-valuemax={data.vehicles.length}><span style={{width: `${completedVehicles / data.vehicles.length * 100}%`}} /></div>
+        <div className="project-outline-vehicle-grid">{data.vehicles.map(vehicle => {
+          const mark = data.marks.find(m => m.vehicle_id === vehicle.id && m.step_id === row.id && !m.deleted_at);
+          return <div className={`project-outline-vehicle ${mark ? 'is-complete' : ''}`} key={vehicle.id}><div><strong>{vehicle.vehicle_no}</strong><span>{mark ? '已完成' : '待完成'}</span></div><CheckButton checked={!!mark} label={`${vehicle.vehicle_no} ${row.name}`} by={mark?.done_by_name} date={mark?.done_at} onChange={done => onMark(vehicle.id, row.id, done)} /></div>;
+        })}</div>
+      </> : <p className="muted">还没有车辆。<Link to={`/projects/${data.project.id}/vehicles`}>添加车辆</Link></p>}</section>}
       {row && selected.kind === 'item' && <div className="project-outline-item"><p>需求 {row.quantity} {row.unit} · {row.spec || '规格未填写'}</p><p>现场库存 {row.stock_quantity || 0} · 借出未还 {row.borrowed_quantity || 0}</p><Link to={`/projects/${data.project.id}/items`}>打开物品台账与流转记录</Link></div>}
       {selected.children.length > 0 && <section className="project-outline-children"><h3>{selected.kind === 'group' ? '分类内的事务' : '关联事务'}</h3>{selected.children.map(child => <Button key={child.key} onClick={() => select(child)}>{child.number} {child.name}<RightOutlined /></Button>)}</section>}
-      {(selected.kind === 'work' || selected.kind === 'step') && row && <RequirementContent row={{...row, chapter: '', note: ''}} documents={documents} files={files} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} items={selected.items} onItemArrival={(item, arrived) => onSave('items', item, 'arrived', item.arrived, arrived)} columns />}
-      {selected.kind === 'item' && documents.length > 0 && row && <RequirementContent row={{...row, chapter: '', note: ''}} documents={documents} files={files} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} columns />}
-      {selected.kind === 'document' && <section className="project-outline-documents" aria-label="待提交资料">{documents.map(doc => <DocumentRequirement key={doc.id} doc={doc} files={files} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} />)}</section>}
-    </section>
+      {(selected.kind === 'work' || selected.kind === 'step') && row && <RequirementContent row={{...row, chapter: '', note: ''}} documents={documents} files={submittedFiles} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} items={selected.items} onItemArrival={(item, arrived) => onSave('items', item, 'arrived', item.arrived, arrived)} columns />}
+      {selected.kind === 'item' && documents.length > 0 && row && <RequirementContent row={{...row, chapter: '', note: ''}} documents={documents} files={submittedFiles} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} columns />}
+      {selected.kind === 'document' && <section className="project-outline-documents" aria-label="待提交资料">{documents.map(doc => <DocumentRequirement key={doc.id} doc={doc} files={submittedFiles} vehicles={data.vehicles} projectId={data.project.id} onRefresh={onRefresh} />)}</section>}
+    </section> : <section className="project-outline-detail" aria-label="当前事务内容"><Button className="project-outline-back" type="text" icon={<ArrowLeftOutlined />} onClick={() => setMobileDetail(false)}>返回分类与事务</Button><EmptyState title={term ? '没有匹配的事务' : '当前没有待完成事务'} description={term ? '试试其他关键词，或切换到全部事务。' : '执行、必交资料和采购到货均已处理。'} /></section>}
   </div>;
 }

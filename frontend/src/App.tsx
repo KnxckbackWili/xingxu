@@ -253,14 +253,15 @@ function Shell({
           </strong>
         </NavLink>
         <div className="nav-caption">工作空间</div>
-        <nav>
+        <nav aria-label="主导航">
           {nav.map((n) => (
             <NavLink
               key={n.path}
               to={n.path}
               end={n.path === "/"}
               className={({ isActive }) =>
-                isActive ? "nav-item active" : "nav-item"
+                isActive || (n.path === "/" && location.pathname.startsWith("/projects/"))
+                  ? "nav-item active" : "nav-item"
               }
             >
               {n.icon}
@@ -284,7 +285,7 @@ function Shell({
               aria-label="导航菜单"
             />
             <span className="header-product">
-              行序 <span>/</span>{" "}
+              <b className="header-brand">行序</b><span>/</span>{" "}
               {nav.find((n) =>
                 n.path === "/"
                   ? location.pathname === "/"

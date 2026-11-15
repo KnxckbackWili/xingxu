@@ -15,7 +15,6 @@ import {
 import {
   PlusOutlined,
   ArrowRightOutlined,
-  RightOutlined,
   DownOutlined,
   CheckCircleFilled,
   FolderOpenOutlined,
@@ -31,6 +30,7 @@ import {
 } from "../api/types";
 import { useSnapshot } from "../sync/useSnapshot";
 import { EmptyState, Loading, PageTitle } from "../components/Shared";
+import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
 }: {
@@ -150,10 +150,14 @@ export default function Home() {
   const projects = (data?.projects || []).filter((p) =>
     `${p.name} ${p.customer} ${p.contract_no}`
       .toLowerCase()
-      .includes(search.toLowerCase()),
+      .includes(search.trim().toLowerCase()),
   );
   const active = projects.filter((p) => !p.is_closed),
     closed = projects.filter((p) => p.is_closed);
+  const toggleDetails = (id: string) =>
+    setExpanded((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
   const gap = (p: OverviewProject, k: (typeof kinds)[number]) => (
     <Link
       className={`gap ${p.gaps?.[k] ? "missing" : "complete"}`}
@@ -164,36 +168,36 @@ export default function Home() {
           <strong>{p.gaps[k]}</strong>
           <span>
             {k === "vehicles"
-              ? "台未完成"
+              ? "台待完成"
               : k === "work"
-                ? "项没做"
+                ? "项待完成"
                 : k === "issues"
-                  ? "个没关"
+                  ? "个待处理"
                   : k === "documents"
-                    ? "份没交"
-                    : "样没到"}
+                    ? "份待提交"
+                    : "项待到货"}
           </span>
         </>
       ) : (
         <>
           <CheckCircleFilled />
-          <span>齐了</span>
+          <span>{k === "issues" || k === "work" ? "无待办" : "已齐备"}</span>
         </>
       )}
       {k === "vehicles" && (
         <small>
-          {(p.totals?.vehicles || 0) - (p.gaps?.vehicles || 0)} /{" "}
+          已完成 {(p.totals?.vehicles || 0) - (p.gaps?.vehicles || 0)} /{" "}
           {p.totals?.vehicles || 0}
         </small>
       )}
     </Link>
   );
   return (
-    <>
+    <div className="home-page">
       <PageTitle
         eyebrow="项目工作台"
-        title="每个项目，一眼看清"
-        description="哪里缺什么，哪里还没做，都在这里。"
+        title="项目总览"
+        description="查看项目进展，及时处理车辆、工作、问题、资料和物品待办。"
         actions={
           <ProjectCreate
             onCreated={(id) => navigate(`/projects/${id}/plan`)}
@@ -205,9 +209,10 @@ export default function Home() {
         <div className="section-heading">
           <h2>
             <span className="status-dot" />
-            进行中的项目 <span className="count-label">{active.length}</span>
+            进行中 <span className="count-label">{active.length}</span>
           </h2>
           <Input.Search
+            aria-label="搜索项目、客户或合同号"
             placeholder="搜索项目、客户或合同号"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -225,13 +230,6 @@ export default function Home() {
                 ? "换个关键词试试。"
                 : "建好清单，一起记录车辆、工作、问题、资料和物品。"
             }
-            action={
-              !search && (
-                <ProjectCreate
-                  onCreated={(id) => navigate(`/projects/${id}/plan`)}
-                />
-              )
-            }
           />
         ) : (
           <>
@@ -246,21 +244,12 @@ export default function Home() {
               {active.map((p) => (
                 <div key={p.id}>
                   <div className="overview-row">
-                    <button
+                    <Link
                       className="project-name"
-                      onClick={() =>
-                        setExpanded((x) =>
-                          x.includes(p.id)
-                            ? x.filter((id) => id !== p.id)
-                            : [...x, p.id],
-                        )
-                      }
+                      aria-label={`打开${p.name}`}
+                      to={`/projects/${p.id}/plan`}
                     >
-                      {expanded.includes(p.id) ? (
-                        <DownOutlined />
-                      ) : (
-                        <RightOutlined />
-                      )}
+                      <span className="project-icon"><FolderOpenOutlined /></span>
                       <span>
                         <strong>{p.name}</strong>
                         <small>
@@ -268,20 +257,23 @@ export default function Home() {
                           {p.contract_no && ` · ${p.contract_no}`}
                         </small>
                       </span>
-                    </button>
+                    </Link>
                     {kinds.map((k) => (
                       <div key={k}>{gap(p, k)}</div>
                     ))}
-                    <Link
-                      className="open-project"
-                      aria-label={`打开${p.name}`}
-                      to={`/projects/${p.id}/plan`}
+                    <button
+                      className="project-details-toggle"
+                      aria-label={`${expanded.includes(p.id) ? "收起" : "查看"}${p.name}待办明细`}
+                      aria-expanded={expanded.includes(p.id)}
+                      aria-controls={`project-details-${p.id}`}
+                      onClick={() => toggleDetails(p.id)}
                     >
-                      <ArrowRightOutlined />
-                    </Link>
+                      <span>{expanded.includes(p.id) ? "收起明细" : "待办明细"}</span>
+                      <DownOutlined />
+                    </button>
                   </div>
                   {expanded.includes(p.id) && (
-                    <div className="gap-details">
+                    <div className="gap-details" id={`project-details-${p.id}`}>
                       {kinds.map((k) => (
                         <div key={k}>
                           <h4>{labels[k]}</h4>
@@ -298,7 +290,7 @@ export default function Home() {
                               </Link>
                             ))
                           ) : (
-                            <span className="success-text">都齐了</span>
+                            <span className="success-text">无待办</span>
                           )}
                         </div>
                       ))}
@@ -310,7 +302,7 @@ export default function Home() {
             <div className="mobile-grid project-cards">
               {active.map((p) => (
                 <article className="project-card" key={p.id}>
-                  <Link to={`/projects/${p.id}/plan`}>
+                  <Link className="project-card-title" aria-label={`打开${p.name}`} to={`/projects/${p.id}/plan`}>
                     <FolderOpenOutlined />
                     <strong>{p.name}</strong>
                     <ArrowRightOutlined />
@@ -328,19 +320,20 @@ export default function Home() {
                     ))}
                   </div>
                   <button
-                    className="link-button"
-                    onClick={() =>
-                      setExpanded((x) =>
-                        x.includes(p.id)
-                          ? x.filter((id) => id !== p.id)
-                          : [...x, p.id],
-                      )
-                    }
+                    className="project-details-toggle"
+                    aria-label={`${expanded.includes(p.id) ? "收起" : "查看"}${p.name}待办明细`}
+                    aria-expanded={expanded.includes(p.id)}
+                    aria-controls={`mobile-project-details-${p.id}`}
+                    onClick={() => toggleDetails(p.id)}
                   >
-                    {expanded.includes(p.id) ? "收起明细" : "查看具体缺口"}
+                    <span>{expanded.includes(p.id) ? "收起明细" : "查看待办明细"}</span>
+                    <DownOutlined />
                   </button>
                   {expanded.includes(p.id) && (
-                    <div className="mobile-gap-details">
+                    <div className="mobile-gap-details" id={`mobile-project-details-${p.id}`}>
+                      {kinds.every((kind) => !p.details?.[kind]?.length) && (
+                        <span className="success-text">当前项目无待办</span>
+                      )}
                       {kinds.map((k) => (
                         <div key={k}>
                           {p.details?.[k]?.map((d, i) => (
@@ -389,8 +382,8 @@ export default function Home() {
         />
       )}
       <div className="page-footnote">
-        <span className="sync-dot" />每 4 秒自动同步 · 点数字直接处理缺口
+        <span className="sync-dot" />改动自动同步 · 点击项目名称进入，展开待办明细查看未完成内容
       </div>
-    </>
+    </div>
   );
 }

@@ -69,16 +69,17 @@ h3 {
 }
 .app-shell {
   min-height: 100vh;
+  --sidebar-width: 208px;
 }
 .sidebar {
-  width: 226px;
+  width: var(--sidebar-width);
   background: var(--agv-bg-container);
   border-right: 1px solid var(--agv-border-soft);
   position: fixed;
   inset: 0 auto 0 0;
   display: flex;
   flex-direction: column;
-  padding: 30px 18px 24px;
+  padding: 24px 14px 20px;
   z-index: 20;
 }
 .brand {
@@ -114,22 +115,22 @@ h3 {
   margin-top: 6px;
 }
 .nav-caption {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--agv-text-secondary);
-  margin: 44px 16px 12px;
-  letter-spacing: 1.5px;
+  margin: 32px 14px 10px;
 }
 .sidebar nav {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
 }
 .nav-item {
   display: flex;
   gap: 13px;
   align-items: center;
   color: var(--agv-text-secondary);
-  padding: 12px 16px;
+  min-height: 44px;
+  padding: 10px 14px;
   border-radius: var(--agv-radius);
   font-weight: 500;
 }
@@ -141,13 +142,13 @@ h3 {
   background: var(--agv-primary-soft);
   font-weight: 650;
 }
-.nav-item:hover {
+.nav-item:not(.active):hover {
   background: var(--agv-bg-subtle);
 }
 .sidebar-bottom {
   margin-top: auto;
-  padding: 24px 14px 0;
-  font-size: 11px;
+  padding: 18px 14px 0;
+  font-size: 12px;
   color: var(--agv-text-secondary);
   border-top: 1px solid var(--agv-border-soft);
 }
@@ -158,15 +159,15 @@ h3 {
   margin: 10px 0 0 14px;
 }
 .main-shell {
-  margin-left: 226px;
+  margin-left: var(--sidebar-width);
   min-width: 0;
 }
 .app-header {
-  height: 78px;
+  height: 60px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 36px;
+  padding: 0 24px;
   border-bottom: 1px solid var(--agv-border-soft);
   background: var(--agv-header-surface);
   gap: 12px;
@@ -174,6 +175,9 @@ h3 {
 .header-product {
   font-size: 13px;
   color: var(--agv-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .header-product > span {
   color: var(--agv-border);
@@ -184,6 +188,10 @@ h3 {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
+}
+.header-right {
+  flex-shrink: 0;
 }
 .connection-status {
   display: flex;
@@ -219,7 +227,7 @@ h3 {
   border-left: 1px solid var(--agv-border-soft);
 }
 .role-label {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--agv-text-secondary);
   padding: 1px 7px;
   background: var(--agv-neutral-soft);
@@ -255,27 +263,31 @@ h3 {
 .main-content {
   max-width: 1720px;
   margin: 0 auto;
-  padding: 38px 36px 48px;
+  padding: 24px 24px 40px;
 }
 .page-title {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 20px;
-  margin-bottom: 30px;
+  margin-bottom: 20px;
+}
+.page-title > div:first-child {
+  min-width: 0;
 }
 .eyebrow {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--agv-text-secondary);
-  letter-spacing: 2px;
-  margin-bottom: 10px;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
   font-weight: 600;
 }
 .page-title h1 {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 650;
   letter-spacing: -0.5px;
-  margin: 0 0 9px;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
 }
 .page-title p {
   color: var(--agv-text-secondary);
@@ -488,14 +500,20 @@ h3 {
   align-items: center;
   gap: 8px;
   color: var(--agv-text-secondary);
-  font-size: 12px;
-  margin-bottom: 20px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.project-page-heading .back-link {
+  margin-bottom: 8px;
+}
+.project-page-heading .page-title h1 {
+  font-size: 24px;
 }
 .project-tabs {
   display: flex;
   align-items: stretch;
   gap: 28px;
-  padding: 0 26px;
+  padding: 0 22px;
   border-bottom: 1px solid var(--agv-border-soft);
 }
 .project-tabs > a,
@@ -504,7 +522,7 @@ h3 {
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 20px 0 16px;
+  padding: 15px 2px 13px;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -515,9 +533,10 @@ h3 {
 .project-tabs .active {
   color: var(--agv-primary);
   border-bottom-color: var(--agv-primary);
+  font-weight: 650;
 }
 .project-tabs span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--agv-text-secondary);
   background: var(--agv-neutral-soft);
   padding: 1px 5px;
@@ -1316,10 +1335,10 @@ tr:hover td {
 }
 @media (min-width: 1500px) {
   .main-content {
-    padding: 46px 52px;
+    padding: 28px 32px 40px;
   }
   .app-header {
-    padding: 0 52px;
+    padding: 0 32px;
   }
   .overview-row {
     min-height: 108px;
@@ -1329,16 +1348,15 @@ tr:hover td {
   }
 }
 @media (max-width: 1200px) {
+  .app-shell {
+    --sidebar-width: 188px;
+  }
   .sidebar {
-    width: 194px;
     padding-left: 12px;
     padding-right: 12px;
   }
-  .main-shell {
-    margin-left: 194px;
-  }
   .main-content {
-    padding: 28px 24px;
+    padding: 24px;
   }
   .app-header {
     padding: 0 24px;
@@ -1363,11 +1381,8 @@ tr:hover td {
   }
 }
 @media (max-width: 900px) {
-  .sidebar {
-    width: 180px;
-  }
-  .main-shell {
-    margin-left: 180px;
+  .app-shell {
+    --sidebar-width: 180px;
   }
   .main-content {
     padding: 24px 18px;
@@ -1433,7 +1448,7 @@ tr:hover td {
 }
 @media (max-width: 700px) {
   body {
-    font-size: 13px;
+    font-size: 14px;
   }
   .sidebar {
     transform: translateX(-100%);
@@ -1447,10 +1462,10 @@ tr:hover td {
     margin-left: 0;
   }
   .main-content {
-    padding: 25px 16px 38px;
+    padding: 20px 16px 32px;
   }
   .app-header {
-    height: 66px;
+    height: 60px;
     padding: 0 16px;
     gap: 8px;
   }
@@ -1459,14 +1474,18 @@ tr:hover td {
   }
   .header-product {
     display: block;
-    font-size: 12px;
+    font-size: 13px;
+  }
+  .header-product .header-brand,
+  .header-product > span {
+    display: none;
   }
   .header-product > span {
     margin: 0 6px;
   }
   .header-left {
     gap: 6px;
-    flex: none;
+    flex: 1;
   }
   .account-menu {
     border-left: 0;
@@ -1494,19 +1513,19 @@ tr:hover td {
   .page-title {
     align-items: flex-start;
     flex-wrap: wrap;
-    gap: 18px;
-    margin-bottom: 24px;
+    gap: 14px;
+    margin-bottom: 18px;
   }
   .page-title h1 {
-    font-size: 25px;
+    font-size: 23px;
   }
   .page-title p {
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.8;
   }
   .eyebrow {
-    font-size: 10px;
-    margin-bottom: 8px;
+    font-size: 12px;
+    margin-bottom: 4px;
   }
   .title-actions {
     gap: 8px;
@@ -1620,23 +1639,23 @@ tr:hover td {
   }
   .back-link {
     min-height: 32px;
-    font-size: 11px;
+    font-size: 13px;
     margin-bottom: 12px;
   }
   .project-tabs {
     gap: 0;
     justify-content: space-between;
-    padding: 0 16px;
+    padding: 0 10px;
   }
   .project-tabs > a,
   .project-tabs > button {
-    font-size: 12px;
+    font-size: 13px;
     padding: 17px 0 13px;
-    gap: 4px;
+    gap: 3px;
     min-height: 48px;
   }
   .project-tabs span {
-    font-size: 9px;
+    font-size: 11px;
     padding: 0 3px;
   }
   .tab-toolbar {

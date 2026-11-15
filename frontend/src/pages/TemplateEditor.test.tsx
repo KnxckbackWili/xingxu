@@ -140,6 +140,23 @@ const category = (name: string) =>
   screen.getByRole("button", { name: `选择分类 ${name}` });
 
 describe("分类与事务模板工作台", () => {
+  it("事务导航展示配置摘要和每车、可选标识，选中后仍进入同一事务", async () => {
+    vi.mocked(api).mockResolvedValue({ template, rows: rows.map((row) => row.id === "step" ? {
+      ...row, optional: true,
+      reference_docs: [{ id: "ref-1", name: "操作指导", asset_id: "asset-1" }],
+      files: [{ id: "file-1", name: "调试报告", required: true, scope: "vehicle" }],
+      purchases: [{ id: "purchase-1", name: "网线", quantity: 1, unit: "米" }],
+    } : row) });
+    mountEditor();
+    const choice = await screen.findByRole("button", { name: "选择事务 1.2 单车调试" });
+    expect(choice).toHaveTextContent("参考 1 · 提交 1 · 采购 1 · 检查 1");
+    expect(choice).toHaveTextContent("每车");
+    expect(choice).toHaveTextContent("可选");
+    fireEvent.click(choice);
+    expect(await screen.findByRole("textbox", { name: "事务名称" })).toHaveValue("单车调试");
+    expect(choice).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "可查看资料 1 份资料" })).toHaveAttribute("aria-selected", "true");
+  });
   it("只呈现分类与事务，默认选中第一件事务配置", async () => {
     mountEditor();
     expect(

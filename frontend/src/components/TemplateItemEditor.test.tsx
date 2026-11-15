@@ -49,6 +49,55 @@ beforeEach(() =>
   }),
 );
 describe("整件事务编辑", () => {
+  it("四组配置始终可见，键盘切换配置时保留草稿和数量，放弃修改统一恢复", () => {
+    const p = props();
+    render(<TemplateItemEditor {...p} />);
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getByRole("tab", { name: "可查看资料 未配置" })).toBeVisible();
+    const filesTab = screen.getByRole("tab", { name: "提交资料 1 项要求" });
+    expect(filesTab).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(filesTab, { key: "ArrowRight" });
+    const purchaseTab = screen.getByRole("tab", { name: "采购物品 未配置" });
+    expect(purchaseTab).toHaveFocus();
+    expect(purchaseTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+    expect(screen.getByRole("tabpanel", { name: "采购物品 未配置" })).toBeVisible();
+    fireEvent.click(screen.getByRole("switch", { name: "需要采购物品" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "采购物品名称 1" }), {
+      target: { value: "现场网线" },
+    });
+    expect(screen.getByRole("tab", { name: "采购物品 1 种物品" })).toBeVisible();
+    fireEvent.keyDown(purchaseTab, { key: "Home" });
+    expect(screen.queryByRole("textbox", { name: "采购物品名称 1" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^采购物品/ }));
+    expect(screen.getByRole("textbox", { name: "采购物品名称 1" })).toHaveValue("现场网线");
+    expect(p.onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(screen.getByRole("tab", { name: "采购物品 未配置" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "需要采购物品" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled();
+  });
+  it("基本信息直接修改所属分类和可选事务，仍在一次保存中提交原值", async () => {
+    const p = props();
+    const assigned = { ...item, parent_id: "group-1" };
+    render(<TemplateItemEditor {...p} row={assigned} rows={[
+      { id: "group-1", kind: "chapter", number: "1", name: "调试" },
+      { id: "group-2", kind: "chapter", number: "2", name: "交付" },
+      assigned,
+    ]} />);
+    expect(screen.getByText("其他操作").parentElement).not.toHaveAttribute("open");
+    const category = screen.getByRole("combobox", { name: "所属分类" });
+    expect(category).toBeVisible();
+    fireEvent.mouseDown(category);
+    fireEvent.click(await screen.findByText("2 交付"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "可选事务" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(p.onSave).toHaveBeenCalledWith({
+      parent_id: { from: "group-1", to: "group-2" },
+      optional: { from: false, to: true },
+    }));
+    expect(p.onSave).toHaveBeenCalledTimes(1);
+  });
   it("同一事务同时关联可查看文件、提交要求和多个采购物品，保存时各自归属清楚", async () => {
     vi.mocked(api).mockResolvedValue([{ id: "asset-1", filename: "安装指导.pdf" }]);
     const p = props();

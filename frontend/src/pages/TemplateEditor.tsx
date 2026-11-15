@@ -33,6 +33,14 @@ import "../styles/template-editor.css";
 
 const isVehicle = (row?: Row) =>
   row?.kind === "step" || (row?.kind === "work" && row?.per_vehicle);
+function transactionSummary(row: Row): string {
+  return [
+    row.reference_docs?.length ? `参考 ${row.reference_docs.length}` : "",
+    row.files?.length ? `提交 ${row.files.length}` : "",
+    row.purchases?.length ? `采购 ${row.purchases.length}` : "",
+    row.checks?.length ? `检查 ${row.checks.length}` : "",
+  ].filter(Boolean).join(" · ") || "待配置";
+}
 function childrenOf(rows: Row[], parent: string | null): Row[] {
   return rows
     .filter((row) => (row.parent_id || null) === parent)
@@ -457,11 +465,11 @@ export function TemplateEditor() {
                             {row.name}
                           </span>
                         </span>
-                        {isVehicle(row) && (
-                          <span className="template-outline-kind">
-                            <CarOutlined /> 每台车执行
-                          </span>
-                        )}
+                        <span className="template-outline-meta">
+                          <span className="template-outline-summary">{transactionSummary(row)}</span>
+                          {isVehicle(row) && <span className="template-outline-badge"><CarOutlined /> 每车</span>}
+                          {row.optional && <span className="template-outline-badge">可选</span>}
+                        </span>
                       </button>
                       {actions(row)}
                     </div>
@@ -487,12 +495,11 @@ export function TemplateEditor() {
   return (
     <div className="template-workbench">
       <header className="template-workbench-header">
-        <div>
+        <div className="template-title-group">
           <Link className="back-link" to="/templates">
             <ArrowLeftOutlined /> 模板
           </Link>
           <h1>{template.name}</h1>
-          <p>分类整理事务；事务内配置参考资料、提交要求、采购与检查。</p>
         </div>
         <div className="template-header-actions">
           <Button
@@ -552,9 +559,6 @@ export function TemplateEditor() {
                   matches(category) || inCategory(category.id).some(matches),
               ) && <p className="template-outline-empty">没有找到匹配内容</p>}
           </nav>
-          <p className="template-outline-hint">
-            资料、采购和检查均在事务内配置
-          </p>
         </aside>
         <main className="template-editor-pane" aria-label="分类或事务内容">
           <Button
@@ -921,7 +925,10 @@ function CategoryEditor({
                     <span className="template-number">
                       {transaction.number}
                     </span>
-                    <strong>{transaction.name}</strong>
+                    <span className="template-category-transaction-info">
+                      <strong>{transaction.name}</strong>
+                      <span>{transactionSummary(transaction)}</span>
+                    </span>
                     <small>
                       {isVehicle(transaction) ? "每台车执行" : "项目执行"}
                     </small>

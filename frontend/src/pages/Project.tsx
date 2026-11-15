@@ -187,6 +187,7 @@ export default function ProjectPage({ user }: { user: User }) {
   const activeIssue = issue && d.issues.find((v) => v.id === issue.id);
   return (
     <>
+      <div className="project-page-heading">
       <Link className="back-link" to="/">
         <ArrowLeftOutlined />
         返回项目总览
@@ -284,6 +285,7 @@ export default function ProjectPage({ user }: { user: User }) {
           </>
         }
       />
+      </div>
       {project.is_closed && (
         <Alert
           message="这个项目已结束，不再计入首页缺口。记录仍可查看和编辑。"
@@ -293,12 +295,13 @@ export default function ProjectPage({ user }: { user: User }) {
       )}
       {error && <Alert type="warning" message={error} />}
       <section className="surface project-surface">
-        <nav className="project-tabs">
-          <Link className={kind === "plan" ? "active" : ""} to={`/projects/${id}/plan`}>事务</Link>
+        <nav className="project-tabs" aria-label="项目内容">
+          <Link className={kind === "plan" ? "active" : ""} aria-current={kind === "plan" ? "page" : undefined} to={`/projects/${id}/plan`}>事务</Link>
           {kinds.map((k) => (
             <Link
               key={k}
               className={kind === k ? "active" : ""}
+              aria-current={kind === k ? "page" : undefined}
               to={`/projects/${id}/${k}${only ? "?pending=1" : ""}`}
             >
               {labels[k]}
@@ -675,7 +678,7 @@ export default function ProjectPage({ user }: { user: User }) {
       </section>
       <div className="page-footnote">
         <span className="sync-dot" />
-        自动保存 · 每 4 秒同步同事的修改
+        自动保存 · 同步团队的修改
       </div>
       <Drawer
         title="车辆环节"

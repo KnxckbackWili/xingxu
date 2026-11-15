@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, Input, InputNumber, Select, Tag, Tabs, Switch, Modal } from "antd";
+import { Alert, Button, Checkbox, Input, InputNumber, Select, Switch, Modal } from "antd";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   CheckOutlined,
+  CheckSquareOutlined,
+  FileSearchOutlined,
+  FileAddOutlined,
+  ShoppingCartOutlined,
   DeleteOutlined,
   DownOutlined,
   PlusOutlined,
@@ -18,6 +22,12 @@ export type ItemChanges = Record<string, { from: any; to: any }>;
 type Entry = { id: string; name: string; [key: string]: any };
 type EntryKind = "checks" | "files" | "purchases" | "reference_docs";
 type ItemDraft = Row & Record<EntryKind, Entry[]>;
+const configSections: { key: EntryKind; label: string; icon: ReactNode; unit: string }[] = [
+  { key: "reference_docs", label: "可查看资料", icon: <FileSearchOutlined />, unit: "份资料" },
+  { key: "files", label: "提交资料", icon: <FileAddOutlined />, unit: "项要求" },
+  { key: "purchases", label: "采购物品", icon: <ShoppingCartOutlined />, unit: "种物品" },
+  { key: "checks", label: "检查要点", icon: <CheckSquareOutlined />, unit: "个要点" },
+];
 type Props = {
   row: Row;
   rows: Row[];
@@ -160,6 +170,9 @@ export function TemplateItemEditor({
     current: any;
     changed_by?: any;
   }>();
+  const [activeConfig, setActiveConfig] = useState<EntryKind>(() =>
+    configSections.find(({ key }) => row[key]?.length)?.key || "reference_docs",
+  );
   const [openCheck, setOpenCheck] = useState<string>();
   const [openFile, setOpenFile] = useState<string>();
   const [openPurchase, setOpenPurchase] = useState<string>();
@@ -780,15 +793,8 @@ export function TemplateItemEditor({
       )}
       {error && <Alert type="error" showIcon message={error} />}
       <div className="item-editor-content">
-        <div className="item-context">
-          <span>{row.number || ""}</span>
-          <Tag>事务</Tag>
-          {row.chapter && (
-            <span className="item-parent-path">{row.chapter}</span>
-          )}
-        </div>
         <label className="item-field item-name-field">
-          <span>事务名称</span>
+          <span className="item-name-label">事务名称 <span>{row.number}</span></span>
           <Input
             aria-label="事务名称"
             value={draft.name}
@@ -798,6 +804,22 @@ export function TemplateItemEditor({
           />
         </label>
         <div className="item-basic-row">
+          <label className="item-field">
+            <span>所属分类</span>
+            <Select
+              aria-label="所属分类"
+              value={draft.parent_id || undefined}
+              placeholder="选择分类"
+              disabled={busy}
+              showSearch
+              optionFilterProp="label"
+              options={rows.filter((parent) => parent.kind === "chapter").map((parent) => ({
+                value: parent.id,
+                label: `${parent.number || ""} ${parent.name}`.trim(),
+              }))}
+              onChange={(parent) => field("parent_id", parent)}
+            />
+          </label>
           {work && (
             <label className="item-field">
               <span>执行范围</span>
@@ -819,7 +841,15 @@ export function TemplateItemEditor({
               />
             </label>
           )}
-          <label className="item-field item-note-field">
+        </div>
+        <div className="item-optional-setting">
+          <Checkbox checked={draft.optional} disabled={busy}
+            onChange={(e) => field("optional", e.target.checked)}>
+            可选事务
+          </Checkbox>
+          <span>创建项目时按需选择</span>
+        </div>
+        <label className="item-field item-note-field">
             <span>办理说明</span>
             <Input.TextArea
               aria-label="办理说明"
@@ -831,56 +861,51 @@ export function TemplateItemEditor({
               onChange={(e) => field("note", e.target.value)}
             />
           </label>
+        <div className="transaction-config-nav" role="tablist" aria-label="事务配置">
+          {configSections.map(({ key, label, icon, unit }, index) => {
+            const count = draft[key].length;
+            const summary = count ? `${count} ${unit}` : "未配置";
+            return <button
+              key={key}
+              type="button"
+              role="tab"
+              id={`config-tab-${row.id}-${key}`}
+              aria-label={`${label} ${summary}`}
+              aria-controls={`config-panel-${row.id}`}
+              aria-selected={activeConfig === key}
+              tabIndex={activeConfig === key ? 0 : -1}
+              className={`transaction-config-tab ${activeConfig === key ? "is-active" : ""}`}
+              onClick={() => setActiveConfig(key)}
+              onKeyDown={(event) => {
+                let next = index;
+                if (event.key === "ArrowRight") next = (index + 1) % configSections.length;
+                else if (event.key === "ArrowLeft") next = (index + configSections.length - 1) % configSections.length;
+                else if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = configSections.length - 1;
+                else return;
+                event.preventDefault();
+                setActiveConfig(configSections[next].key);
+                const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                tabs?.[next].focus();
+              }}
+            >
+              <span className="transaction-config-icon" aria-hidden="true">{icon}</span>
+              <span className="transaction-config-label"><strong>{label}</strong><small>{summary}</small></span>
+            </button>;
+          })}
         </div>
-        <Tabs className="transaction-config-tabs" defaultActiveKey={row.reference_docs?.length ? "reference_docs" : row.files?.length ? "files" : row.purchases?.length ? "purchases" : row.checks?.length ? "checks" : "reference_docs"} items={[
-          { key: "reference_docs", label: `可查看资料 ${draft.reference_docs.length}`, children: references },
-          { key: "files", label: `提交资料 ${draft.files.length}`, children: requirements("files") },
-          { key: "purchases", label: `采购物品 ${draft.purchases.length}`, children: purchases },
-          { key: "checks", label: `检查要点 ${draft.checks.length}`, children: requirements("checks") },
-        ]} />
+        <div className="transaction-config-panel" role="tabpanel" id={`config-panel-${row.id}`}
+          aria-labelledby={`config-tab-${row.id}-${activeConfig}`} tabIndex={0}>
+          {activeConfig === "reference_docs" ? references
+            : activeConfig === "files" ? requirements("files")
+            : activeConfig === "purchases" ? purchases : requirements("checks")}
+        </div>
         <details className="item-more-settings">
-          <summary>事务设置</summary>
+          <summary>其他操作</summary>
           <div className="item-settings-body">
-            <label className="item-field">
-              <span>所属分类</span>
-              <Select
-                aria-label="所属分类"
-                value={draft.parent_id || undefined}
-                disabled={busy}
-                showSearch
-                optionFilterProp="label"
-                options={[
-                  ...rows
-                    .filter((parent) => parent.kind === "chapter")
-                    .map((parent) => ({
-                      value: parent.id,
-                      label: `${parent.number || ""} ${parent.name}`,
-                    })),
-                ]}
-                onChange={(parent) =>
-                  field("parent_id", parent)
-                }
-              />
-            </label>
-            {draft.kind !== "chapter" && (
-              <Checkbox
-                checked={draft.optional}
-                disabled={busy}
-                onChange={(e) => field("optional", e.target.checked)}
-              >
-                可选事务，创建项目时按需选择
-              </Checkbox>
-            )}
-            <div>
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                disabled={busy}
-                onClick={onDelete}
-              >
-                删除事务
-              </Button>
-            </div>
+            <Button danger icon={<DeleteOutlined />} disabled={busy} onClick={onDelete}>
+              删除事务
+            </Button>
           </div>
         </details>
       </div>

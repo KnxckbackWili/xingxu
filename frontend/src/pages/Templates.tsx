@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useVisiblePolling } from "../sync/useVisiblePolling";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, Button, Input, Modal, Tag, message } from "antd";
+import { Alert, Button, Dropdown, Input, Modal, Tag, message } from "antd";
 import {
   PlusOutlined,
   CopyOutlined,
@@ -9,6 +9,8 @@ import {
   DeleteOutlined,
   ArrowRightOutlined,
   AppstoreOutlined,
+  MoreOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import { api, download, patch, post, remove } from "../api/client";
 import { list, uuid, type Row } from "../api/types";
@@ -20,6 +22,7 @@ import {
   Loading,
   PageTitle,
 } from "../components/Shared";
+import "../styles/overview-library.css";
 function templateCounts(rows: Row[] = []) {
   return [
     ["分类", rows.filter((row) => row.kind === "chapter").length],
@@ -51,7 +54,8 @@ export function Templates() {
     [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
     [open, setOpen] = useState(false),
-    [name, setName] = useState("");
+    [name, setName] = useState(""),
+    [search, setSearch] = useState("");
   const nav = useNavigate();
   const load = () =>
     api("/templates")
@@ -62,11 +66,40 @@ export function Templates() {
       })
       .catch((e) => setError(e.message));
   useVisiblePolling(load);
+  const filtered = rows.filter((template) =>
+    `${template.name} ${template.note || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const copyTemplate = async (template: Row) => {
+    try {
+      await post(`/templates/${template.id}/copy`);
+      await load();
+      message.success("模板已复制");
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+  const deleteTemplate = (template: Row) =>
+    Modal.confirm({
+      title: `删除「${template.name}」？`,
+      content: "已使用此模板的项目不会受到影响。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await remove(`/templates/${template.id}`);
+          await load();
+        } catch (e) {
+          message.error((e as Error).message);
+          throw e;
+        }
+      },
+    });
   return (
-    <>
+    <div className="template-library">
       <PageTitle
         eyebrow="实施模板"
-        title="模板"
+        title="模板库"
         description="按分类整理事务，为事务配置资料、采购和执行要求。"
         actions={
           <Button
@@ -78,83 +111,76 @@ export function Templates() {
           </Button>
         }
       />
-      <div className="page-tools">
-        <ImportExcel path="/templates/import" onDone={() => void load()} />
-        <span className="muted">模板调整不会影响已经创建的项目。</span>
+      <div className="template-library-tools">
+        <Input
+          className="template-search"
+          prefix={<SearchOutlined />}
+          aria-label="搜索模板名称或说明"
+          placeholder="搜索模板名称或说明"
+          allowClear
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <div className="template-import">
+          <ImportExcel path="/templates/import" onDone={() => void load()} />
+        </div>
       </div>
+      <div className="template-library-context">
+        <span>{loaded ? (search.trim() ? `找到 ${filtered.length} 份模板` : `共 ${rows.length} 份模板`) : "项目实施的标准清单"}</span>
+        <span>模板调整不会影响已创建的项目</span>
+      </div>
+      {loaded && error && <Alert type="warning" message={error} />}
       {!loaded ? (
         <Loading error={error} />
-      ) : rows.length ? (
+      ) : filtered.length ? (
         <div className="template-cards">
-          {rows.map((t) => (
-            <article className="surface template-card" key={t.id}>
-              <div className="template-symbol">
-                <AppstoreOutlined />
+          {filtered.map((template) => (
+            <article className="surface template-card" key={template.id}>
+              <div className="template-card-heading">
+                <div className="template-symbol"><AppstoreOutlined /></div>
+                <Link to={`/templates/${template.id}`}>
+                  <h2>{template.name}</h2>
+                </Link>
               </div>
-              <Link to={`/templates/${t.id}`}>
-                <h2>
-                  {t.name}
-                  <ArrowRightOutlined />
-                </h2>
-              </Link>
-              <p>
-                {t.note || "分类下安排事务，事务内配置执行要求、资料和采购。"}
+              <p className="template-description">
+                {template.note || "尚未填写说明，可进入模板配置分类、事务与执行要求。"}
               </p>
-              <div className="template-counts">
-                {templateCounts(t.rows).map(([label, count]) => (
+              <div className="template-counts" aria-label={`${template.name}内容统计`}>
+                {templateCounts(template.rows).map(([label, count]) => (
                   <span key={label}>
-                    {label} <strong>{count}</strong>
+                    <strong>{count}</strong>
+                    <span>{label}</span>
                   </span>
                 ))}
               </div>
               <div className="template-actions">
-                <Button
-                  icon={<CopyOutlined />}
-                  onClick={async () => {
-                    try {
-                      await post(`/templates/${t.id}/copy`);
-                      await load();
-                      message.success("模板已复制");
-                    } catch (e) {
-                      message.error((e as Error).message);
-                    }
-                  }}
+                <Link className="template-edit-link" aria-label={`编辑${template.name}`} to={`/templates/${template.id}`}>
+                  编辑模板 <ArrowRightOutlined />
+                </Link>
+                <Dropdown
+                  trigger={["click"]}
+                  placement="bottomRight"
+                  menu={{ items: [
+                    { key: "copy", label: "复制模板", icon: <CopyOutlined />, onClick: () => void copyTemplate(template) },
+                    { key: "export", label: "导出 Excel", icon: <DownloadOutlined />, onClick: () => download(`/templates/${template.id}/export.xlsx`) },
+                    { type: "divider" },
+                    { key: "delete", label: "删除模板", danger: true, icon: <DeleteOutlined />, onClick: () => deleteTemplate(template) },
+                  ] }}
                 >
-                  复制
-                </Button>
-                <Button
-                  icon={<DownloadOutlined />}
-                  onClick={() => download(`/templates/${t.id}/export.xlsx`)}
-                >
-                  导出
-                </Button>
-                <Button
-                  type="text"
-                  danger
-                  aria-label="删除模板"
-                  icon={<DeleteOutlined />}
-                  onClick={() =>
-                    Modal.confirm({
-                      title: "删除这个模板？",
-                      content: "已使用此模板的项目不会受到影响。",
-                      okText: "删除",
-                      cancelText: "取消",
-                      onOk: async () => {
-                        await remove(`/templates/${t.id}`);
-                        await load();
-                      },
-                    })
-                  }
-                />
+                  <Button type="text" icon={<MoreOutlined />} aria-label={`${template.name}更多操作`}>更多</Button>
+                </Dropdown>
               </div>
             </article>
           ))}
         </div>
       ) : (
-        <EmptyState
-          title="创建第一份模板"
-          description="记录项目的标准清单，让每次开工更轻松。"
-        />
+        <div className="surface template-library-empty">
+          <EmptyState
+            title={search.trim() ? "没有匹配的模板" : "创建第一份模板"}
+            description={search.trim() ? "试试其他名称或说明关键词。" : "先添加分类，再为分类内的事务配置资料、采购和执行要求。"}
+            action={search.trim() ? <Button onClick={() => setSearch("")}>清除搜索</Button> : undefined}
+          />
+        </div>
       )}
       <Modal
         title="新建模板"
@@ -178,12 +204,13 @@ export function Templates() {
       >
         <Input
           autoFocus
+          aria-label="模板名称"
           placeholder="模板名称"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </Modal>
-    </>
+    </div>
   );
 }
 export { TemplateEditor } from "./TemplateEditor";

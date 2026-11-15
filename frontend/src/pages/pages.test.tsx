@@ -124,8 +124,16 @@ describe("主要页面", () => {
           (a) => a.getAttribute("href") === "/projects/p/vehicles?pending=1",
         ),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /测试项目/ }));
+    const projectLinks = screen.getAllByRole("link", { name: "打开测试项目" });
+    expect(projectLinks[0]).toHaveAttribute("href", "/projects/p/plan");
+    expect(projectLinks[0]).toHaveTextContent("测试项目");
+    const detailsButton = screen.getAllByRole("button", { name: "查看测试项目待办明细" })[0];
+    expect(detailsButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(detailsButton);
+    expect(detailsButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("AGV-01 · 到货")).toBeInTheDocument();
+    fireEvent.click(detailsButton);
+    expect(screen.queryByText("AGV-01 · 到货")).not.toBeInTheDocument();
   });
   it("车辆页显示环节并可新增车辆", async () => {
     project("vehicles");
