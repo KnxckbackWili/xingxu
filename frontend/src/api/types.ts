@@ -22,11 +22,11 @@ export const kinds: Kind[] = [
 ];
 export const labels: Record<string, string> = {
   vehicles: "车辆",
-  work: "工作",
+  work: "项目事务",
   issues: "问题",
   documents: "资料",
   items: "物品",
-  steps: "车辆环节",
+  steps: "逐车事务",
   "vehicle-records": "车辆记录",
   vehicle_records: "车辆记录",
   projects: "项目",
@@ -61,7 +61,8 @@ export const labels: Record<string, string> = {
   config_no: "配置号",
   commissioning_note: "调车时间记录",
   note: "备注",
-  stage: "阶段",
+  stage: "分类",
+  chapter: "所属分类",
   description: "问题描述",
   resolution: "处理结果",
   done: "完成",

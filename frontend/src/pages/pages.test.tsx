@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./Home";
 import ProjectPage from "./Project";
@@ -67,26 +67,36 @@ beforeEach(() => {
     setData: vi.fn(),
   } as any);
 });
-const project = (tab: string) =>
-  render(
-    <MemoryRouter initialEntries={[`/projects/p/${tab}`]}>
-      <Routes>
-        <Route
-          path="/projects/:id/:tab"
-          element={<ProjectPage user={user} />}
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
+const project = (tab: string) => {
+  const router = createMemoryRouter([
+    { path: "/projects/:id/:tab?", element: <ProjectPage user={user} /> },
+  ], { initialEntries: [`/projects/p/${tab}`] });
+  return { router, ...render(<RouterProvider router={router} />) };
+};
 describe("主要页面", () => {
-  it("阶段改名一次原子提交，不逐项改写", async () => {
-    project("work");
-    fireEvent.click(screen.getByRole("button", {name:"编辑阶段名称"}));
-    const input = screen.getByRole("textbox", {name:"阶段名称"});
-    fireEvent.change(input,{target:{value:"实施准备"}});
-    fireEvent.keyDown(input,{key:"Enter"});
-    await waitFor(()=>expect(post).toHaveBeenCalledWith("/projects/p/work-stages/rename",{from:"准备",to:"实施准备"}));
-    expect(patch).not.toHaveBeenCalled();
+  it("旧工作入口进入项目事务，修改分类一次原子提交原值", async () => {
+    const { router } = project("work?pending=1");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/p/plan"));
+    const search = new URLSearchParams(router.state.location.search);
+    expect(search.get("scope")).toBe("project");
+    expect(search.get("pending")).toBe("1");
+    const transaction = screen.getByRole("article", { name: "事务 现场确认" });
+    expect(screen.queryByRole("article", { name: "事务 到货" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(within(transaction).getByRole("button", { name: "查看详情 现场确认" }));
+    const details = await screen.findByRole("dialog", { name: "现场确认" });
+    fireEvent.click(within(details).getByRole("button", { name: "修改分类" }));
+    // Antd shares test-only title IDs between the open drawer and modal.
+    const categoryInput = await screen.findByRole("combobox", { name: "事务所属分类" });
+    fireEvent.change(categoryInput, { target: { value: "实施准备" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存分类" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/projects/p/work/w", {
+      chapter: { from: "", to: "实施准备" },
+      stage: { from: "准备", to: "实施准备" },
+    }));
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
   });
 
   it("首页缺口数字链接直接带筛选，展开车辆具体缺口", () => {
@@ -150,16 +160,20 @@ describe("主要页面", () => {
       screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
     ).toBeGreaterThan(0);
   });
-  it("工作页按阶段显示并一键完成", async () => {
-    project("work");
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "完成 现场确认" })[0],
-    );
+  it("统一事务页按分类直接勾选原工作记录，无需打开详情", async () => {
+    project("plan?scope=project");
+    const category = screen.getByRole("region", { name: "分类 准备" });
+    const transaction = within(category).getByRole("article", { name: "事务 现场确认" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(within(transaction).getByRole("button", { name: "完成 现场确认" }));
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith("/projects/p/work/w", {
         done: { from: false, to: true },
       }),
     );
+    expect(patch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
   it("问题页输入回车直接上报", async () => {
     project("issues");

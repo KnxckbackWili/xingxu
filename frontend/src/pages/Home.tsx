@@ -161,7 +161,8 @@ export default function Home() {
   const gap = (p: OverviewProject, k: (typeof kinds)[number]) => (
     <Link
       className={`gap ${p.gaps?.[k] ? "missing" : "complete"}`}
-      to={`/projects/${p.id}/${k}?pending=1`}
+      title={k === "work" ? "未确认执行的项目事务；关联资料与采购到货可在事务内继续跟进。" : undefined}
+      to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
     >
       {p.gaps?.[k] ? (
         <>
@@ -170,7 +171,7 @@ export default function Home() {
             {k === "vehicles"
               ? "台待完成"
               : k === "work"
-                ? "项待完成"
+                ? "项待执行"
                 : k === "issues"
                   ? "个待处理"
                   : k === "documents"
@@ -181,7 +182,7 @@ export default function Home() {
       ) : (
         <>
           <CheckCircleFilled />
-          <span>{k === "issues" || k === "work" ? "无待办" : "已齐备"}</span>
+          <span>{k === "work" ? "执行已完成" : k === "issues" ? "无待办" : "已齐备"}</span>
         </>
       )}
       {k === "vehicles" && (
@@ -197,7 +198,7 @@ export default function Home() {
       <PageTitle
         eyebrow="项目工作台"
         title="项目总览"
-        description="查看项目进展，及时处理车辆、工作、问题、资料和物品待办。"
+        description="查看项目进展，及时处理事务、车辆、问题、资料和物品待办。"
         actions={
           <ProjectCreate
             onCreated={(id) => navigate(`/projects/${id}/plan`)}
@@ -228,7 +229,7 @@ export default function Home() {
             description={
               search
                 ? "换个关键词试试。"
-                : "建好清单，一起记录车辆、工作、问题、资料和物品。"
+                : "建好清单，一起记录事务、车辆、问题、资料和物品。"
             }
           />
         ) : (
@@ -281,7 +282,7 @@ export default function Home() {
                             p.details[k].map((d, i) => (
                               <Link
                                 key={d.id + i}
-                                to={`/projects/${p.id}/${k}?pending=1`}
+                                to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
                               >
                                 {d.label}
                                 {(d as any).missing?.length
@@ -339,7 +340,7 @@ export default function Home() {
                           {p.details?.[k]?.map((d, i) => (
                             <Link
                               key={d.id + i}
-                              to={`/projects/${p.id}/${k}?pending=1`}
+                              to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
                             >
                               {labels[k]} · {d.label}
                               {(d as any).missing?.length

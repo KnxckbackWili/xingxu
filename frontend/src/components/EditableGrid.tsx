@@ -22,12 +22,14 @@ export function EditableCell({
   value,
   onSave,
   label,
+  placeholder = "点击填写",
   type = "text",
   options = [],
 }: {
   value: any;
   onSave: (from: any, to: any) => Promise<any>;
   label: string;
+  placeholder?: string;
   type?: Column["type"];
   options?: Column["options"];
 }) {
@@ -186,7 +188,7 @@ export function EditableCell({
               String(displayValue)
             )
           ) : (
-            <span className="placeholder">点击填写</span>
+            <span className="placeholder">{placeholder}</span>
           )}
         </button>
       )}
@@ -238,6 +240,8 @@ export function AddRow({
         variant="borderless"
         placeholder={placeholder}
         value={value}
+        readOnly={busy}
+        aria-busy={busy}
         onChange={(e) => setValue(e.target.value)}
         onPressEnter={() => void add()}
       />

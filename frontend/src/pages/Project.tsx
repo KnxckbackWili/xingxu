@@ -10,16 +10,13 @@ import {
   Button,
   Drawer,
   Dropdown,
-  Input,
   Modal,
   Select,
   Tag,
-  Tooltip,
   message,
 } from "antd";
 import {
   ArrowLeftOutlined,
-  PlusOutlined,
   HistoryOutlined,
   MoreOutlined,
   DownOutlined,
@@ -60,7 +57,7 @@ import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 export default function ProjectPage({ user }: { user: User }) {
   const { id = "", tab = "plan" } = useParams();
-  const kind = tab === "plan" || tab === "visits" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
+  const kind = tab === "work" ? "plan" : tab === "plan" || tab === "visits" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
   const { data, refresh, loading, error } = useSnapshot<Snapshot>(
@@ -69,11 +66,14 @@ export default function ProjectPage({ user }: { user: User }) {
   const [vehicle, setVehicle] = useState<Row>(),
     [issue, setIssue] = useState<Row>(),
     [types, setTypes] = useState<Row[]>([]),
-    [manageSteps, setManageSteps] = useState(false),
-    [extraStages, setExtraStages] = useState<string[]>([]),
-    [addingStage, setAddingStage] = useState(false),
-    [stageName, setStageName] = useState("");
+    [manageSteps, setManageSteps] = useState(false);
   const navigate = useNavigate();
+  useEffect(() => {
+    if (tab !== "work") return;
+    const next = new URLSearchParams(params);
+    next.set("scope", "project");
+    navigate(`/projects/${id}/plan?${next}`, { replace: true });
+  }, [id, tab, params, navigate]);
   useEffect(() => {
     void api("/vehicle-types")
       .then((x) => setTypes(list(x)))
@@ -180,9 +180,6 @@ export default function ProjectPage({ user }: { user: User }) {
     { key: "config_no", title: "配置号" },
     { key: "commissioning_note", title: "调车记录" },
     { key: "note", title: "备注" },
-  ];
-  const stageNames = [
-    ...new Set([...d.work.map((r) => r.stage || "未分组"), ...extraStages]),
   ];
   const activeVehicle = vehicle && d.vehicles.find((v) => v.id === vehicle.id);
   const activeIssue = issue && d.issues.find((v) => v.id === issue.id);
@@ -299,7 +296,7 @@ export default function ProjectPage({ user }: { user: User }) {
         <nav className="project-tabs" aria-label="项目内容">
           <Link className={kind === "plan" ? "active" : ""} aria-current={kind === "plan" ? "page" : undefined} to={`/projects/${id}/plan`}>事务</Link>
           <Link className={kind === "visits" ? "active" : ""} aria-current={kind === "visits" ? "page" : undefined} to={`/projects/${id}/visits`}>进退场<span>{d.site_visits?.length || 0}</span></Link>
-          {kinds.map((k) => (
+          {kinds.filter(k => k !== "work").map((k) => (
             <Link
               key={k}
               className={kind === k ? "active" : ""}
@@ -322,7 +319,7 @@ export default function ProjectPage({ user }: { user: User }) {
               <Dropdown
                 menu={{
                   items: [
-                    { key: "manage", label: "管理车辆环节" },
+                    { key: "manage", label: "管理逐车事务" },
                     { key: "export", label: "导出生命周期表" },
                   ],
                   onClick: ({ key }) =>
@@ -338,7 +335,7 @@ export default function ProjectPage({ user }: { user: User }) {
             ) : undefined
           }
         />}
-        {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => void refresh(true)} />}
+        {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => refresh(true)} />}
         {kind === "visits" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
         {kind === "vehicles" && (
           <>
@@ -414,106 +411,6 @@ export default function ProjectPage({ user }: { user: User }) {
           <span className="muted">环节要点与资料</span>
           {d.steps.map(s => <RequirementDetails key={s.id} row={s} documents={d.documents.filter(doc => doc.step_id === s.id)} files={namedFiles} vehicles={d.vehicles} projectId={id} onRefresh={() => void refresh(true)} />)}
         </div>}
-        {kind === "work" && (
-          <div className="work-groups">
-            {stageNames.map((stage) => {
-              const rows = d.work.filter(
-                (r) => (r.stage || "未分组") === stage,
-              );
-              return (
-                <section className="work-group" key={stage}>
-                  <div className="group-title">
-                    <EditableCell
-                      label="阶段名称"
-                      value={stage}
-                      onSave={async (_, to) => {
-                        if (rows.length) {
-                          await post(`${base}/work-stages/rename`, { from: stage, to });
-                          setExtraStages((x) => x.filter((s) => s !== stage));
-                          await refresh(true);
-                        } else {
-                          setExtraStages(x => x.map(s => s === stage ? to : s));
-                        }
-                      }}
-                    />
-                    <Tag>
-                      {rows.filter((r) => r.done).length} / {rows.length} 项完成
-                    </Tag>
-                  </div>
-                  <EditableGrid
-                    rows={rows.filter((r) => !only || !r.done)}
-                    columns={[
-                      { key: "name", title: "工作内容", wide: true },
-                      { key: "requirements", title: "检查与资料", render: (r) => <RequirementDetails compact row={r} documents={d.documents.filter(doc => doc.work_id === r.id)} files={namedFiles} vehicles={d.vehicles} projectId={id} onRefresh={() => void refresh(true)} /> },
-                      { key: "note", title: "备注" },
-                      {
-                        key: "done_by",
-                        title: "完成人",
-                        render: (r) =>
-                          r.done ? (
-                            <Tooltip title={dateText(r.done_at)}>
-                              <span>
-                                <Person
-                                  name={r.done_by_name || personName(r.done_by)}
-                                />
-                              </span>
-                            </Tooltip>
-                          ) : (
-                            <span className="muted">—</span>
-                          ),
-                      },
-                    ]}
-                    rowPrefix={(r) => (
-                      <CheckButton
-                        checked={r.done}
-                        label={`完成 ${r.name}`}
-                        by={r.done_by_name || personName(r.done_by)}
-                        date={r.done_at}
-                        onChange={(v) => save("work", r, "done", r.done, v)}
-                      />
-                    )}
-                    onSave={(r, k, f, t) => save("work", r, k, f, t)}
-                    onDelete={(r) => void del("work", r)}
-                    onAdd={(name, newId) => add("work", { name, stage }, newId)}
-                    addPlaceholder="输入工作内容，按回车添加"
-                    onReorder={(f, t) => void reorder("work", d.work, f, t)}
-                    empty="这一阶段没有未完成的工作"
-                  />
-                </section>
-              );
-            })}
-            {!stageNames.length && (
-              <div className="inline-empty">
-                先添加一个阶段，再把要做的工作写下来。
-              </div>
-            )}
-            <div className="new-stage">
-              {addingStage ? (
-                <Input
-                  autoFocus
-                  placeholder="阶段名称，回车确认"
-                  value={stageName}
-                  onChange={(e) => setStageName(e.target.value)}
-                  onPressEnter={() => {
-                    if (stageName.trim()) {
-                      setExtraStages((x) => [...x, stageName.trim()]);
-                      setStageName("");
-                      setAddingStage(false);
-                    }
-                  }}
-                />
-              ) : (
-                <Button
-                  type="dashed"
-                  icon={<PlusOutlined />}
-                  onClick={() => setAddingStage(true)}
-                >
-                  新增阶段
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
         {kind === "issues" && (
           <>
             <div className="issue-quick">
@@ -635,10 +532,10 @@ export default function ProjectPage({ user }: { user: User }) {
                     />
                   </div>
                   <div className="document-context">
-                    {r.chapter && <span>{r.number} · {r.chapter}</span>}
+                    {r.chapter && !r.work_id && !r.step_id && <span>{r.number} · {r.chapter}</span>}
                     <Tag>{r.required === false ? "选交" : "必交"}</Tag>
-                    {r.step_id && <Tag>车辆环节：{d.steps.find(s => s.id === r.step_id)?.name || '原环节'}</Tag>}
-                    {r.work_id && <Tag>工作：{d.work.find(w => w.id === r.work_id)?.name || '原工作'}</Tag>}
+                    {r.step_id && <Tag>逐车事务：{d.steps.find(s => s.id === r.step_id)?.name || '原事务'}</Tag>}
+                    {r.work_id && <Tag>所属事务：{d.work.find(w => w.id === r.work_id)?.name || '原事务'}</Tag>}
                     {r.code && <span>资料编号 {r.code}</span>}
                     {r.template_no && <span>模板编号 {r.template_no}</span>}
                   </div>
@@ -685,15 +582,15 @@ export default function ProjectPage({ user }: { user: User }) {
         自动保存 · 同步团队的修改
       </div>
       <Drawer
-        title="车辆环节"
+        title="逐车事务"
         open={manageSteps}
         onClose={() => setManageSteps(false)}
         width={480}
       >
-        <p className="muted">环节只影响当前项目。拖动行可调整顺序。</p>
+        <p className="muted">逐车事务与事务页共用执行进度。拖动行可调整顺序。</p>
         <EditableGrid
           rows={d.steps}
-          columns={[{ key: "name", title: "环节名称" }]}
+          columns={[{ key: "name", title: "事务名称" }]}
           onSave={(r, k, f, t) => save("steps", r, k, f, t)}
           onDelete={(r) =>
             Modal.confirm({

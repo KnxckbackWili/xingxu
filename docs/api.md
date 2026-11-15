@@ -25,6 +25,8 @@
 
 记录 `kind` 为 `steps`、`vehicles`、`vehicle-records`、`work`、`issues`、`documents`、`items`。新增UUID用于重试去重；修改格式、409选择、同步规则见 [多人编辑](collaboration.md)。未知字段、错误归属和无效输入均被拒绝。操作记录没有修改或删除接口。
 
+项目事务与逐车事务分别沿用 `work` 和 `steps` 接口，界面统一在事务页操作。两者可创建或按原值修改 `chapter`（最多500字）；项目事务调整分类时同时提交 `stage` 与 `chapter`，原值冲突整次拒绝。模板复制的历史 `number` 仍只读，关联资料和物品以 `work_id/step_id` 为准，移动分类不创建副本。
+
 ## 文件
 
 `POST /projects/{id}/files` 接收 multipart `file`、`owner_kind`（document/issue/visit-task/visit-check/other）、`owner_id`。其他文件不传 owner_id。关联资料、问题、进退场事务或点检项必须存在且属于这个项目。已完成的进退场事务需要先重新编辑才能变更附件；已撤场批次的附件只读，仍可下载。

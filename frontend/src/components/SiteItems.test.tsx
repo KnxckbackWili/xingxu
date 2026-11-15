@@ -33,6 +33,12 @@ it("归还关联指定借出，轮询不会覆盖草稿，失败重试复用流�
   fireEvent.click(screen.getByRole("button", { name: /保存流转记录/ }));
   await screen.findByText("网络暂时不可用");
   expect(screen.getByRole("textbox", { name: "流转备注" })).toHaveValue("先归还一半");
+  // Antd ignores clicks while its internal loading state is clearing.
+  await waitFor(() => {
+    const save = screen.getByRole("button", { name: /保存流转记录/ });
+    expect(save).toBeEnabled();
+    expect(save).not.toHaveClass("ant-btn-loading");
+  });
   fireEvent.click(screen.getByRole("button", { name: /保存流转记录/ }));
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
   const first = vi.mocked(post).mock.calls[0];
