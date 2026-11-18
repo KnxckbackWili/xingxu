@@ -106,13 +106,13 @@ describe("主要页面", () => {
         projects: [
           {
             ...snapshot.project,
-            gaps: { vehicles: 1, work: 0, issues: 0, documents: 0, items: 0 },
+            gaps: { vehicles: 1, work: 0, issues: 0, documents: 1, items: 0 },
             totals: { vehicles: 1 },
             details: {
               vehicles: [{ id: "v", label: "AGV-01", missing: ["到货"] }],
               work: [],
               issues: [],
-              documents: [],
+              documents: [{ id: "d", label: "验收单" }],
               items: [],
             },
           },
@@ -134,6 +134,7 @@ describe("主要页面", () => {
           (a) => a.getAttribute("href") === "/projects/p/vehicles?pending=1",
         ),
     ).toBe(true);
+    expect(screen.getByRole("link", { name: /测试项目，资料，1/ })).toHaveAttribute("href", "/projects/p/documents?pending=1");
     const projectLinks = screen.getAllByRole("link", { name: "打开测试项目" });
     expect(projectLinks[0]).toHaveAttribute("href", "/projects/p/plan");
     expect(projectLinks[0]).toHaveTextContent("测试项目");
@@ -202,11 +203,12 @@ describe("主要页面", () => {
       ),
     );
   });
-  it("资料分为要求和其他文件，缺件提示清楚", () => {
-    project("documents");
-    expect(screen.getByText("没交")).toBeInTheDocument();
-    expect(screen.getByText("其他文件")).toBeInTheDocument();
-    expect(screen.getByText("验收单")).toBeInTheDocument();
+  it("从首页进入资料待交清单，切回全部会更新网址", async () => {
+    const { router } = project("documents?pending=1");
+    expect(screen.getByRole("button", { name: "待交" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "查看资料 验收单" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).has("pending")).toBe(false));
   });
   it("物品页直接标为已到", async () => {
     project("items");

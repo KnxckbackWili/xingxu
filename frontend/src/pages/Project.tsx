@@ -12,7 +12,6 @@ import {
   Dropdown,
   Modal,
   Select,
-  Tag,
   message,
 } from "antd";
 import {
@@ -27,7 +26,6 @@ import {
   MoreOutlined,
   DownOutlined,
   CheckOutlined,
-  DeleteOutlined,
 } from "@ant-design/icons";
 import { api, download } from "../api/client";
 import { patch, post, put, remove } from "../api/client";
@@ -57,6 +55,7 @@ import {
 } from "../components/Shared";
 import Person from "../components/Person";
 import RequirementDetails from "../components/RequirementDetails";
+import ProjectDocuments from "../components/ProjectDocuments";
 import SiteItems from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
@@ -326,7 +325,7 @@ export default function ProjectPage({ user }: { user: User }) {
             );
           })}
         </nav>
-        {kind !== "plan" && kind !== "visits" && <Toolbar
+        {kind !== "plan" && kind !== "visits" && kind !== "documents" && <Toolbar
           only={only}
           setOnly={(v) => setParams(v ? { pending: "1" } : {})}
           exportPath={`${base}/export.xlsx?kind=${kind}`}
@@ -513,86 +512,17 @@ export default function ProjectPage({ user }: { user: User }) {
             />
           </>
         )}
-        {kind === "documents" && (
-          <div className="documents-content">
-            {!!d.site_visits?.length && <p className="muted">车辆参数、调度与地图备份，以及历次点检照片，按批次保存在 <Link to={`${base}/visits`}>进退场记录</Link> 中。</p>}
-            <h3>
-              要交的资料{" "}
-              <span className="count-label">{d.documents.length}</span>
-            </h3>
-            {d.documents
-              .filter((r) => !only || (r.required !== false && !fileFor(r.id).length))
-              .map((r) => (
-                <article className="document-row" key={r.id}>
-                  <div className="document-heading">
-                    <span
-                      className={`document-status ${fileFor(r.id).length ? "complete" : "missing"}`}
-                    >
-                      {fileFor(r.id).length ? (
-                        <>
-                          <CheckOutlined />
-                          已交
-                        </>
-                      ) : (
-                        "没交"
-                      )}
-                    </span>
-                    <EditableCell
-                      label="资料名称"
-                      value={r.name}
-                      onSave={(f, t) => save("documents", r, "name", f, t)}
-                    />
-                    <Button
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label="删除资料要求"
-                      onClick={() => void del("documents", r)}
-                    />
-                  </div>
-                  <div className="document-context">
-                    {r.chapter && !r.work_id && !r.step_id && <span>{r.number} · {r.chapter}</span>}
-                    <Tag>{r.required === false ? "选交" : "必交"}</Tag>
-                    {r.step_id && <Tag>逐车事务：{d.steps.find(s => s.id === r.step_id)?.name || '原事务'}</Tag>}
-                    {r.work_id && <Tag>所属事务：{d.work.find(w => w.id === r.work_id)?.name || '原事务'}</Tag>}
-                    {r.code && <span>资料编号 {r.code}</span>}
-                    {r.template_no && <span>模板编号 {r.template_no}</span>}
-                  </div>
-                  <EditableCell
-                    label="资料备注"
-                    value={r.note}
-                    onSave={(f, t) => save("documents", r, "note", f, t)}
-                  />
-                  <FileArea
-                    compact
-                    projectId={id}
-                    ownerKind="document"
-                    ownerId={r.id}
-                    files={fileFor(r.id)}
-                    onRefresh={() => void refresh(true)}
-                  />
-                </article>
-              ))}
-            {only && d.documents.every((r) => r.required === false || fileFor(r.id).length > 0) && (
-              <div className="inline-empty">所有资料都交齐了</div>
-            )}
-            <AddRow
-              placeholder="输入资料名称，按回车添加要求"
-              onAdd={(name, newId) => add("documents", { name }, newId)}
-            />
-            <div className="other-files">
-              <h3>其他文件</h3>
-              <p className="muted">
-                现场照片、参考材料，以及清单以外需要留下的文件。
-              </p>
-              <FileArea
-                projectId={id}
-                ownerKind="other"
-                files={namedFiles.filter((f) => f.owner_kind === "other")}
-                onRefresh={() => void refresh(true)}
-              />
-            </div>
-          </div>
-        )}
+        {kind === "documents" && <ProjectDocuments key={id} snapshot={d} files={namedFiles} only={only}
+          onOnlyChange={value => setParams(current => {
+            const next = new URLSearchParams(current);
+            if (value) next.set("pending", "1"); else next.delete("pending");
+            return next;
+          })}
+          onSave={(row, field, from, to) => save("documents", row, field, from, to)}
+          onAdd={(name, newId) => add("documents", { name }, newId)}
+          onDelete={row => del("documents", row)}
+          onRefresh={() => refresh(true)}
+        />}
         {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} onRefresh={() => refresh(true)} />}
       </section>
       <div className="page-footnote">

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   Alert,
   Button,
@@ -308,6 +308,74 @@ export async function compressPhoto(file: File): Promise<File> {
       })
     : file;
 }
+function useProjectFileUpload(projectId: string, ownerKind: string, ownerId: string | undefined, onRefresh: () => void) {
+  const [busy, setBusy] = useState(false);
+  const uploading = useRef(false);
+
+  const upload = async (selected: FileList | File[]) => {
+    const files = Array.from(selected);
+    if (uploading.current || !files.length) return;
+    uploading.current = true;
+    setBusy(true);
+    let saved = 0;
+    try {
+      for (const input of files) {
+        const file = await compressPhoto(input);
+        const form = new FormData();
+        form.append("file", file);
+        form.append("owner_kind", ownerKind);
+        if (ownerId) form.append("owner_id", ownerId);
+        await api(`/projects/${projectId}/files`, { method: "POST", body: form });
+        saved++;
+      }
+      message.success("文件已上传");
+    } catch (error) {
+      const reason = (error as Error).message;
+      message.error(saved ? `已上传 ${saved} 个文件。「${files[saved].name}」上传失败，${reason}` : reason);
+    } finally {
+      try {
+        if (saved) await onRefresh();
+      } catch {
+        message.warning("文件已保存，暂时无法刷新列表");
+      }
+      uploading.current = false;
+      setBusy(false);
+    }
+  };
+
+  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files) void upload(event.target.files);
+    event.target.value = "";
+  };
+  return { busy, upload, onFileChange };
+}
+
+export function DocumentUploadButton({ projectId, ownerId, onRefresh, label }: {
+  projectId: string; ownerId: string; onRefresh: () => void; label: string;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const { busy, onFileChange } = useProjectFileUpload(projectId, "document", ownerId, onRefresh);
+  return (
+    <>
+      <Button
+        className="document-upload-button"
+        aria-label={label}
+        aria-busy={busy}
+        icon={<UploadOutlined />}
+        loading={busy}
+        onClick={event => {
+          event.stopPropagation();
+          picker.current?.click();
+        }}
+      >
+        上传
+      </Button>
+      <input hidden ref={picker} type="file" multiple disabled={busy} aria-label={label}
+        onClick={event => event.stopPropagation()} onChange={onFileChange} />
+    </>
+  );
+}
+
 export function FileArea({
   projectId,
   files,
@@ -325,30 +393,7 @@ export function FileArea({
   compact?: boolean;
   readOnly?: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
-  const upload = async (selected: FileList | File[]) => {
-    if (readOnly) return;
-    setBusy(true);
-    try {
-      for (const input of Array.from(selected)) {
-        const file = await compressPhoto(input);
-        const form = new FormData();
-        form.append("file", file);
-        form.append("owner_kind", ownerKind);
-        if (ownerId) form.append("owner_id", ownerId);
-        await api(`/projects/${projectId}/files`, {
-          method: "POST",
-          body: form,
-        });
-      }
-      message.success("文件已上传");
-      onRefresh();
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, upload, onFileChange } = useProjectFileUpload(projectId, ownerKind, ownerId, onRefresh);
   return (
     <div
       className={`file-area ${compact ? "compact" : ""}`}
@@ -427,10 +472,7 @@ export function FileArea({
             type="file"
             multiple
             disabled={busy}
-            onChange={(e) => {
-              if (e.target.files) void upload(e.target.files);
-              e.target.value = "";
-            }}
+            onChange={onFileChange}
           />
         </label>
         <label className="file-button camera-button">
@@ -441,10 +483,7 @@ export function FileArea({
             accept="image/*"
             capture="environment"
             disabled={busy}
-            onChange={(e) => {
-              if (e.target.files) void upload(e.target.files);
-              e.target.value = "";
-            }}
+            onChange={onFileChange}
           />
         </label>
         {!compact && (

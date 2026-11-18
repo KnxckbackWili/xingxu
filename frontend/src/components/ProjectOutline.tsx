@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Drawer, Input, Select, Tag } from 'antd';
 import { CarOutlined, DownOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { collectDocumentFiles } from './documentFiles';
 import { dateText, type Row, type Snapshot } from '../api/types';
 import { post } from '../api/client';
 import { CheckButton, EmptyState } from './Shared';
@@ -95,10 +96,9 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     return () => observer.disconnect();
   }, []);
-  const supporting = new Set([...data.documents.map(doc => doc.blank_file_id), ...[...data.work, ...data.steps].flatMap(row => (row.reference_docs || []).map((ref: Row) => ref.file_id))].filter(Boolean));
-  const submittedFiles = files.filter(file => !file.deleted_at && !supporting.has(file.id));
-  const submittedIds = new Set(submittedFiles.filter(file => file.owner_kind === 'document').map(file => file.owner_id));
-  const hasSubmission = (doc: Row) => submittedIds.has(doc.id);
+  const { submissions } = useMemo(() => collectDocumentFiles(data, files), [data, files]);
+  const submittedFiles = [...submissions.values()].flat();
+  const hasSubmission = (doc: Row) => submissions.has(doc.id);
   const vehicleDone = (node: ProjectNode) => data.vehicles.filter(vehicle => data.marks.some(mark => mark.vehicle_id === vehicle.id && mark.step_id === node.row?.id && !mark.deleted_at)).length;
   const stateFor = (node: ProjectNode) => {
     const required = node.documents.filter(doc => doc.required !== false);
