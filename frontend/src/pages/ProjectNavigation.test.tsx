@@ -40,7 +40,8 @@ it('旧工作书签保留查询条件转入事务，并且项目只有一个事�
   const nav = screen.getByRole('navigation', { name: '项目内容' });
   expect(within(nav).getAllByRole('link', { name: '事务' })).toHaveLength(1);
   expect(within(nav).queryByRole('link', { name: /工作|项目事务/ })).not.toBeInTheDocument();
-  expect(within(nav).getByRole('link', { name: /进退场/ })).toBeVisible();
+  expect(within(nav).getByRole('link', { name: /车辆/ })).toHaveAttribute('href', '/projects/p1/vehicles?pending=1');
+  expect(within(nav).queryByRole('link', { name: /进退场/ })).not.toBeInTheDocument();
 });
 
 it('首页项目事务缺口直接进入项目一次的待办筛选', () => {

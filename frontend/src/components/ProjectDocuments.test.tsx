@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
+import { MemoryRouter } from "react-router-dom";
 import zhCN from "antd/locale/zh_CN";
 import { beforeEach, expect, it, vi } from "vitest";
 import ProjectDocuments from "./ProjectDocuments";
@@ -85,6 +86,14 @@ it("其他文件不混入事务资料、空白样表或已提交的成果文件"
   fireEvent.click(screen.getByRole("button", {name: /参考与样表/}));
   expect(screen.queryByText("现场联络清单.txt")).not.toBeInTheDocument();
   expect(screen.getByText("签字模板.xlsx")).toBeVisible();
+});
+
+it("资料页的批次备份和点检照片入口指向本项目车辆页", () => {
+  const snapshot: Snapshot = { ...data, site_visits: [{
+    id: "visit", sequence: 1, status: "on_site", entered_on: "2026-11-18", entry_note: "", vehicles: [],
+  }] };
+  render(<MemoryRouter>{page(snapshot)}</MemoryRouter>);
+  expect(screen.getByRole("link", {name: /进退场备份与点检照片/})).toHaveAttribute("href", "/projects/p/vehicles");
 });
 
 it("待交资料上传后退出待交列表，当前详情直接展示新附件", async () => {

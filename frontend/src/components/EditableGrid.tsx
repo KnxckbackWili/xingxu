@@ -262,6 +262,7 @@ export default function EditableGrid({
   onAdd,
   addPlaceholder = "输入名称，按回车添加",
   rowPrefix,
+  mobileOverview,
   empty = "还没有记录",
   onReorder,
 }: {
@@ -272,6 +273,7 @@ export default function EditableGrid({
   onAdd?: (name: string, id: string) => Promise<any>;
   addPlaceholder?: string;
   rowPrefix?: (row: Row) => ReactNode;
+  mobileOverview?: { render: (row: Row) => ReactNode; detailsLabel: string; hiddenFields: string[] };
   empty?: string;
   onReorder?: (from: string, to: string) => void;
 }) {
@@ -338,9 +340,14 @@ export default function EditableGrid({
         </table>
       </div>
       <div className="mobile-grid">
-        {rows.map((row, index) => (
-          <article className="mobile-record" key={row.id}>
-            <div className="mobile-record-head">
+        {rows.map((row, index) => {
+          const deleteButton = onDelete && (
+            <Button type="text" aria-label="删除此行" icon={<DeleteOutlined />} onClick={() => onDelete(row)}>
+              {mobileOverview ? "删除此行" : undefined}
+            </Button>
+          );
+          const fields = <>
+            {!mobileOverview && <div className="mobile-record-head">
               {onReorder && index > 0 && (
                 <Button
                   type="text"
@@ -351,20 +358,9 @@ export default function EditableGrid({
                 </Button>
               )}
               {rowPrefix?.(row)}
-              <span>
-                {String(
-                  row.name || row.vehicle_no || row.description || "记录",
-                )}
-              </span>
-              {onDelete && (
-                <Button
-                  type="text"
-                  aria-label="删除此行"
-                  icon={<DeleteOutlined />}
-                  onClick={() => onDelete(row)}
-                />
-              )}
-            </div>
+              <span>{String(row.name || row.vehicle_no || row.description || "记录")}</span>
+              {deleteButton}
+            </div>}
             {columns.some((c) => c.mobileCompact) && (
               <div className="mobile-checks">
                 {columns
@@ -378,15 +374,25 @@ export default function EditableGrid({
               </div>
             )}
             {columns
-              .filter((c) => !c.mobileCompact)
+              .filter((c) => !c.mobileCompact && !mobileOverview?.hiddenFields.includes(c.key))
               .map((c) => (
                 <div className="mobile-field" key={c.key}>
                   <label>{c.title}</label>
                   {render(row, c)}
                 </div>
               ))}
-          </article>
-        ))}
+          </>;
+          return <article className="mobile-record" key={row.id}>
+            {mobileOverview ? <>
+              {mobileOverview.render(row)}
+              <details className="mobile-ledger-fields">
+                <summary>{mobileOverview.detailsLabel}</summary>
+                {fields}
+                {deleteButton}
+              </details>
+            </> : fields}
+          </article>;
+        })}
       </div>
       {rows.length === 0 && <div className="inline-empty">{empty}</div>}
       {onAdd && <AddRow placeholder={addPlaceholder} onAdd={onAdd} />}

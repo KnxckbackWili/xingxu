@@ -175,6 +175,54 @@ describe("主要页面", () => {
       screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
     ).toBeGreaterThan(0);
   });
+  it("旧进退场地址进入车辆台账，按车号筛选并直接打开本批次点检", async () => {
+    const fixture = {
+      ...snapshot,
+      vehicles: [
+        {...snapshot.vehicles[0], fleet_no: "F-128"},
+        {id: "late", vehicle_no: "AGV-02", fleet_no: "F-129"},
+      ],
+      site_visits: [{ id: "site", sequence: 1, status: "on_site", entered_on: "2026-11-18",
+        vehicles: [{id: "v", vehicle_no: "原编号"}] }],
+      visit_tasks: [{ id: "inspection", visit_id: "site", phase: "entry", kind: "inspection",
+        vehicle_id: null, vehicle_no: "原编号", name: "进场车辆点检", required: true, done: false, sort_order: 0 }],
+      visit_checks: [{ id: "inspect-body", task_id: "inspection", name: "外观核对",
+        result: "normal", required: true }],
+    };
+    vi.mocked(useSnapshot).mockReturnValue({ data: fixture, refresh, loading: false } as any);
+    const {router} = project("visits?visit=site");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/p/vehicles"));
+    expect(router.state.location.search).toBe("?visit=site");
+    expect(screen.queryByRole("link", {name: /^进退场/})).not.toBeInTheDocument();
+    expect(screen.getAllByText("本批次未进场").length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByRole("textbox", {name: "搜索车辆"}), {target: {value: "f-128"}});
+    expect(screen.queryByText("AGV-02")).not.toBeInTheDocument();
+    const link = screen.getAllByRole("link", {name: "AGV-01 进场车辆点检，1/1 待确认"})[0];
+    fireEvent.click(link);
+    const params = new URLSearchParams(router.state.location.search);
+    expect(Object.fromEntries(params)).toMatchObject({visit: "site", vehicle: "v", phase: "entry", task: "inspection"});
+    expect(await screen.findByRole("dialog")).toHaveTextContent("外观核对");
+  });
+  it("准备撤场时车辆行同时提供撤场点检与参数备份，历史批次单独计算", async () => {
+    const vehicle = snapshot.vehicles[0];
+    const visits = [
+      { id: "first", sequence: 1, status: "departed", entered_on: "2026-11-01", vehicles: [vehicle] },
+      { id: "current", sequence: 2, status: "preparing_departure", entered_on: "2026-11-18", vehicles: [vehicle] },
+    ];
+    const baseTask = { phase: "departure", vehicle_id: vehicle.id, vehicle_no: vehicle.vehicle_no, required: true, sort_order: 0 };
+    const tasks = [
+      {...baseTask, visit_id: "first", id: "former", kind: "inspection", name: "首次撤场点检", done: true},
+      {...baseTask, visit_id: "current", id: "second", kind: "inspection", name: "撤场点检", done: false},
+      {...baseTask, visit_id: "current", id: "backup", kind: "backup", name: "车辆参数备份", done: false},
+    ];
+    vi.mocked(useSnapshot).mockReturnValue({ data: {...snapshot, site_visits: visits, visit_tasks: tasks}, refresh, loading: false } as any);
+    project("vehicles");
+    expect(screen.getAllByRole("link", {name: /AGV-01 车辆参数备份/})[0]).toHaveAttribute("href", expect.stringContaining("task=backup"));
+    expect(screen.getAllByRole("link", {name: /AGV-01 撤场点检/})).not.toHaveLength(0);
+    fireEvent.change(screen.getByRole("combobox", {name: "选择进场批次"}), {target: {value: "first"}});
+    await waitFor(() => expect(screen.getAllByRole("link", {name: "AGV-01 首次撤场点检，已确认"})[0]).toHaveAttribute("href", expect.stringContaining("visit=first")));
+    expect(screen.queryByRole("link", {name: /AGV-01 车辆参数备份/})).not.toBeInTheDocument();
+  });
   it("统一事务页按分类直接勾选原工作记录，无需打开详情", async () => {
     project("plan?scope=project");
     const category = screen.getByRole("region", { name: "分类 准备" });

@@ -228,7 +228,7 @@ export default function ProjectDocuments({ snapshot, files, only, onOnlyChange, 
       <FileArea projectId={snapshot.project.id} ownerKind="other" files={otherFiles} onRefresh={onRefresh} />
       {!otherFiles.length && <p className="doc-empty">{otherQuery ? "没有匹配的文件" : "暂无清单以外的文件"}</p>}
     </section>}
-    {visits && <Link className="doc-visit-link" to={`${base}/visits`}>进退场备份与点检照片 <RightOutlined /></Link>}
+    {visits && <Link className="doc-visit-link" to={`${base}/vehicles`}>到车辆页查看进退场备份与点检照片 <RightOutlined /></Link>}
     <Drawer title={selected?.doc.name || "资料详情"} open={!!selected} onClose={close} width={560}
       rootClassName="doc-detail-drawer" destroyOnClose>
       {selected && <div key={selected.doc.id} className="doc-detail">

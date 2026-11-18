@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -10,6 +10,7 @@ import {
   Button,
   Drawer,
   Dropdown,
+  Input,
   Modal,
   Select,
   message,
@@ -20,7 +21,7 @@ import {
   FileTextOutlined,
   InboxOutlined,
   ProfileOutlined,
-  SwapOutlined,
+  SearchOutlined,
   ExclamationCircleOutlined,
   HistoryOutlined,
   MoreOutlined,
@@ -59,9 +60,11 @@ import ProjectDocuments from "../components/ProjectDocuments";
 import SiteItems from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
+import VehicleVisitLinks from "../components/VehicleVisitLinks";
+import { vehicleVisitRows } from "../components/vehicleVisitModel";
+import "../components/vehicle-ledger.css";
 const projectSections = [
   { key: "plan", label: "事务", Icon: ProfileOutlined },
-  { key: "visits", label: "进退场", Icon: SwapOutlined },
   { key: "vehicles", label: labels.vehicles, Icon: CarOutlined },
   { key: "issues", label: labels.issues, Icon: ExclamationCircleOutlined },
   { key: "documents", label: labels.documents, Icon: FileTextOutlined },
@@ -70,18 +73,25 @@ const projectSections = [
 
 export default function ProjectPage({ user }: { user: User }) {
   const { id = "", tab = "plan" } = useParams();
-  const kind = tab === "work" ? "plan" : tab === "plan" || tab === "visits" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
+  const kind = tab === "work" ? "plan" : tab === "plan" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
   const { data, refresh, loading, error } = useSnapshot<Snapshot>(
     `/projects/${id}`,
   );
+  const [vehicleSearch, setVehicleSearch] = useState("");
+  const batch = useMemo(() => data && kind === "vehicles" ? vehicleVisitRows(data, params) : undefined, [data, params, kind]);
   const [vehicle, setVehicle] = useState<Row>(),
     [issue, setIssue] = useState<Row>(),
     [types, setTypes] = useState<Row[]>([]),
     [manageSteps, setManageSteps] = useState(false);
+  const [vehicleTools, setVehicleTools] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
+    if (tab === "visits") {
+      navigate({ pathname: `/projects/${id}/vehicles`, search: params.toString() }, { replace: true });
+      return;
+    }
     if (tab !== "work") return;
     const next = new URLSearchParams(params);
     next.set("scope", "project");
@@ -94,6 +104,8 @@ export default function ProjectPage({ user }: { user: User }) {
   }, []);
   useEffect(() => {
     setVehicle(undefined);
+    setVehicleSearch("");
+    setVehicleTools(false);
     setIssue(undefined);
   }, [id]);
   if (loading || !data) return <Loading error={error} />;
@@ -164,20 +176,21 @@ export default function ProjectPage({ user }: { user: User }) {
   }));
   const fileFor = (owner: string) =>
     namedFiles.filter((f) => f.owner_id === owner);
+  const vehicleRecordLink = (row: Row) =>
+    <button className="link-button vehicle-link" onClick={() => setVehicle(row)}>{row.vehicle_no}<DownOutlined /></button>;
+  const visitLinks = (row: Row) => batch && <VehicleVisitLinks vehicle={row} batch={batch} search={params} />;
+  const vehicleTerm = vehicleSearch.trim().toLowerCase();
+  const vehicleRows = kind === "vehicles" ? d.vehicles.filter(row =>
+    (!vehicleTerm || [row.vehicle_no, row.fleet_no, row.model].some(value => String(value || "").toLowerCase().includes(vehicleTerm)))
+    && (!only || incomplete(row) || (batch?.visit?.status !== "departed" && batch?.byVehicle.get(row.id)?.some(task => !task.done)))
+  ) : [];
   const titleCols: Column[] = [
     {
       key: "vehicle_no",
       title: "车辆编号",
-      render: (r) => (
-        <button
-          className="link-button vehicle-link"
-          onClick={() => setVehicle(r)}
-        >
-          {r.vehicle_no}
-          <DownOutlined />
-        </button>
-      ),
+      render: vehicleRecordLink,
     },
+    ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
     { key: "fleet_no", title: "车号" },
     {
       key: "model",
@@ -314,8 +327,8 @@ export default function ProjectPage({ user }: { user: User }) {
       <section className="surface project-surface">
         <nav className="project-sections" aria-label="项目内容">
           {projectSections.map(({ key, label, Icon }) => {
-            const count = key === "plan" ? 0 : key === "visits" ? d.site_visits?.length : d[key].length;
-            const query = only && key !== "plan" && key !== "visits" ? "?pending=1" : "";
+            const count = key === "plan" ? 0 : d[key].length;
+            const query = only && key !== "plan" ? "?pending=1" : "";
             return (
               <Link key={key} aria-current={kind === key ? "page" : undefined} to={`${base}/${key}${query}`}>
                 <Icon aria-hidden="true" />
@@ -325,47 +338,45 @@ export default function ProjectPage({ user }: { user: User }) {
             );
           })}
         </nav>
-        {kind !== "plan" && kind !== "visits" && kind !== "documents" && <Toolbar
+        {kind === "vehicles" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
+        {kind !== "plan" && kind !== "documents" && kind !== "vehicles" && <Toolbar
           only={only}
-          setOnly={(v) => setParams(v ? { pending: "1" } : {})}
+          setOnly={value => setParams(value ? { pending: "1" } : {})}
           exportPath={`${base}/export.xlsx?kind=${kind}`}
           importPath={kind === "issues" ? undefined : `${base}/import/${kind}`}
           onRefresh={() => void refresh(true)}
-          extra={
-            kind === "vehicles" ? (
-              <Dropdown
-                menu={{
-                  items: [
-                    { key: "manage", label: "管理逐车事务" },
-                    { key: "export", label: "导出生命周期表" },
-                  ],
-                  onClick: ({ key }) =>
-                    key === "manage"
-                      ? setManageSteps(true)
-                      : download(`${base}/lifecycle.xlsx`),
-                }}
-              >
-                <Button>
-                  车辆工具 <DownOutlined />
-                </Button>
-              </Dropdown>
-            ) : undefined
-          }
         />}
         {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => refresh(true)} />}
-        {kind === "visits" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
         {kind === "vehicles" && (
           <>
-            <div className="section-hint">
-              点击车辆编号查看记录；点环节打勾，点其他格子直接修改。
-              <ImportExcel
-                label="导入生命周期表"
-                path={`${base}/import/lifecycle`}
-                onDone={() => void refresh(true)}
-              />
+            <div className="vehicle-ledger-tools">
+              <h2>车辆台账 <small>{vehicleRows.length} 台</small></h2>
+              <Input allowClear value={vehicleSearch} aria-label="搜索车辆" placeholder="搜索车辆编号、车号或型号"
+                prefix={<SearchOutlined />} onChange={event => setVehicleSearch(event.target.value)} />
+              <Button aria-pressed={only} type={only ? "primary" : "default"}
+                onClick={() => setParams(current => {
+                  const next = new URLSearchParams(current);
+                  if (only) next.delete("pending"); else next.set("pending", "1");
+                  return next;
+                })}>只看待办</Button>
+              <Button type="text" aria-expanded={vehicleTools} aria-controls="vehicle-tools"
+                onClick={() => setVehicleTools(open => !open)}>车辆工具 <DownOutlined /></Button>
             </div>
+            {vehicleTools && <div id="vehicle-tools" className="vehicle-extra-tools">
+              <Button onClick={() => setManageSteps(true)}>管理逐车事务</Button>
+              <ImportExcel label="导入车辆台账" path={`${base}/import/vehicles`} onDone={() => void refresh(true)} />
+              <Button onClick={() => download(`${base}/export.xlsx?kind=vehicles`)}>导出车辆台账</Button>
+              <ImportExcel label="导入生命周期表" path={`${base}/import/lifecycle`} onDone={() => void refresh(true)} />
+              <Button onClick={() => download(`${base}/lifecycle.xlsx`)}>导出生命周期表</Button>
+            </div>}
             <EditableGrid
-              rows={d.vehicles.filter((v) => !only || incomplete(v))}
+              rows={vehicleRows}
+              mobileOverview={batch?.visit ? {
+                render: row => <div className="vehicle-mobile-overview"><div>{vehicleRecordLink(row)}
+                  {row.model && <small>{row.model}</small>}</div>{visitLinks(row)}</div>,
+                detailsLabel: "车辆资料与环节",
+                hiddenFields: ["vehicle_no", "visit_tasks"],
+              } : undefined}
               columns={[
                 ...titleCols,
                 ...d.steps.map((s) => ({
@@ -393,10 +404,10 @@ export default function ProjectPage({ user }: { user: User }) {
               }
               addPlaceholder="输入车辆编号，按回车新增一台车"
               empty={
-                only ? "所有车辆环节都已完成" : "还没有车辆，从下方输入编号添加"
+                vehicleTerm ? "没有匹配的车辆" : only ? "当前没有待办车辆" : "还没有车辆，从下方输入编号添加"
               }
             />
-            <div className="bulk-actions">
+            {d.steps.length > 0 && <div className="bulk-actions">
               <span>整列打勾</span>
               {d.steps.map((s) => (
                 <Button
@@ -421,7 +432,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   {s.name}
                 </Button>
               ))}
-            </div>
+            </div>}
           </>
         )}
         {kind === "vehicles" && d.steps.length > 0 && <div className="requirement-links">
