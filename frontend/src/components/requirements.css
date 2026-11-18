@@ -20,8 +20,28 @@
 .requirement-purchase .check-button { min-width: 44px; min-height: 44px; flex-shrink: 0; }
 .requirement-blank.ant-btn { margin-bottom: 10px; min-height: 44px; max-width: 100%; white-space: normal; height: auto; }
 .requirement-checks { padding-left: 22px; }
-.requirement-checks li { margin-bottom: 16px; line-height: 1.7; }
+.requirement-checks li { margin-bottom: 16px; line-height: 1.7; overflow-wrap: anywhere; }
+.requirement-checks strong, .requirement-checks p { white-space: pre-line; }
 .requirement-checks p { margin: 4px 0; color: var(--agv-text-secondary); }
+.requirement-checks .ant-tag { margin-inline: 6px 0; }
+.transaction-inline-checks {
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin: 2px 4px 8px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--agv-border);
+}
+.transaction-inline-checks h3 {
+  margin: 0 0 4px;
+  color: var(--agv-text-secondary);
+  font-size: 12px;
+}
+.transaction-inline-checks .requirement-checks { margin: 0; padding-inline-start: 1.6em; font-size: 13px; }
+.transaction-inline-checks .requirement-checks li { margin: 0; }
+.transaction-inline-checks .requirement-checks li + li { margin-top: 3px; }
+.transaction-inline-checks .requirement-checks li::marker { color: var(--agv-text-secondary); }
+.transaction-inline-checks .requirement-checks strong { font-weight: 500; }
+.transaction-inline-checks .requirement-checks p { margin: 0; }
 .requirement-safety.ant-tag { color: var(--agv-warning); background: var(--agv-warning-soft); border-color: var(--agv-warning-soft); }
 .requirement-document { padding: 16px 0; border-bottom: 1px solid var(--agv-border-soft); }
 .requirement-document:first-of-type { padding-top: 0; }

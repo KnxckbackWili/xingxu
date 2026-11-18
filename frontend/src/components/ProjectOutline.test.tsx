@@ -80,10 +80,13 @@ const CurrentLocation = () => <output aria-label="当前筛选地址">{useLocati
 const managedView = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => <ConfigProvider locale={zhCN} theme={{token:{motion:false}}}><MemoryRouter initialEntries={[url]}><CurrentLocation /><ProjectOutline data={data} files={data.files} onSave={save} onMark={mark} onRefresh={vi.fn().mockResolvedValue(undefined)} /></MemoryRouter></ConfigProvider>;
 const renderManaged = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => render(managedView(data,url,save,mark));
 
-it('完成后在清单、详情和逐车记录直接显示完成人与时间，取消完成清除显示', async () => {
+it('展开已完成记录可查看人员和时间，取消完成后事务回到清单', async () => {
  const doneAt='2026-11-15T10:30:00Z';
  const data={...sample,users:[{id:'u1',display_name:'张工'}],work:[{...sample.work[0],done:true,done_by:'u1',done_at:doneAt}],marks:[{id:'m1',vehicle_id:'v1',step_id:'s1',done_by_name:'李工',done_at:doneAt}]};
- const view=renderManaged(data);
+ const save=vi.fn().mockResolvedValue(undefined);
+ const view=renderManaged(data,undefined,save);
+ expect(screen.queryByRole('article',{name:'事务 现场确认'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'全部展开'}));
  const row=screen.getByRole('article',{name:'事务 现场确认'});
  expect(within(row).getByText('张工')).toBeVisible();
  expect(within(row).getByText(dateText(doneAt))).toBeVisible();
@@ -97,27 +100,119 @@ it('完成后在清单、详情和逐车记录直接显示完成人与时间，�
  const vehicles=screen.getByLabelText('激光标定逐车进度');
  expect(within(vehicles).getByText('李工')).toBeVisible();
  expect(within(vehicles).getByText(dateText(doneAt))).toBeVisible();
+ fireEvent.click(within(row).getByRole('button',{name:'完成 现场确认'}));
+ await waitFor(()=>expect(save).toHaveBeenCalledWith('work',data.work[0],'done',true,false));
  view.rerender(managedView({...data,work:[{...data.work[0],done:false,done_by:null,done_at:null}],marks:[]}));
- expect(within(row).queryByText('张工')).not.toBeInTheDocument();
- expect(within(row).queryByText(dateText(doneAt))).not.toBeInTheDocument();
- expect(within(vehicles).queryByText('李工')).not.toBeInTheDocument();
- expect(within(vehicles).queryByText(dateText(doneAt))).not.toBeInTheDocument();
+ const reopened=screen.getByRole('article',{name:'事务 现场确认'});
+ expect(within(reopened).queryByText('张工')).not.toBeInTheDocument();
+ expect(within(reopened).queryByText(dateText(doneAt))).not.toBeInTheDocument();
+ const updatedVehicles = screen.getByLabelText('激光标定逐车进度');
+ expect(within(updatedVehicles).queryByText('李工')).not.toBeInTheDocument();
+ expect(within(updatedVehicles).queryByText(dateText(doneAt))).not.toBeInTheDocument();
 });
 
-it('默认轻量清单可直接办理和逐车展开，详细资料仅在Drawer展示',async()=>{
+it('完成的分类自动收起，仍可按汇总找到待交资料，搜索和待完成可直接查看命中行', async () => {
+  const names = ['进厂前资料', '发车前车辆资料清单', '车辆确认', '充电机确认', '服务器确认', '现场流程梳理', '额外采购清单'];
+  const work = names.map((name, i) => ({id: 'w' + i, stage: '入场前准备', name, done: true}));
+  const documents = [
+    {id: 'd0', name: '进场检查表', work_id: 'w0'},
+    ...['车辆清单', '装箱清单', '发车照片', '设备说明'].map((name, i) => ({id: 'vehicle-' + i, name, work_id: 'w1'})),
+    {id: 'd5', name: '现场流程图', work_id: 'w5'},
+    {id: 'd6', name: '可选附件', work_id: 'w6', required: false},
+  ];
+  const view = renderManaged({...sample, work, steps: [], documents});
+  const category = screen.getByRole('region', {name: '分类 入场前准备'});
+  const group = within(category);
+  expect(group.queryAllByRole('article')).toHaveLength(0);
+  expect(group.getByRole('button', {name: '展开分类 入场前准备'})).toHaveAttribute('aria-expanded', 'false');
+  expect(category).toHaveTextContent(/已办理\s*7\s*\/\s*7/);
+  expect(category).toHaveTextContent(/必交资料已交\s*0\s*\/\s*6/);
+  fireEvent.click(group.getByRole('button', {name: /资料待交\s*6/}));
+  expect(group.getAllByRole('article')).toHaveLength(3);
+  for (const [name, count] of [['进厂前资料', 1], ['发车前车辆资料清单', 4], ['现场流程梳理', 1]] as const) {
+    const row = within(group.getByRole('article', {name: '事务 ' + name}));
+    expect(row.getByRole('button', {name: '资料待交 ' + count})).toBeVisible();
+  }
+  const vehicleDocs = group.getByRole('article', {name: '事务 发车前车辆资料清单'});
+  fireEvent.click(within(vehicleDocs).getByRole('button', {name: '资料待交 4'}));
+  const drawer = await screen.findByRole('dialog', {name: '发车前车辆资料清单'});
+  expect(within(drawer).getByText('装箱清单')).toBeVisible();
+  expect(within(drawer).getAllByText('上传文件')).toHaveLength(4);
+  fireEvent.click(within(drawer).getByRole('button', {name: '关闭'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  const files = [{id: 'f1', owner_id: 'd0', owner_kind: 'document', filename: '进场检查表.pdf'}];
+  view.rerender(managedView({...sample, work, steps: [], documents, files}));
+  fireEvent.click(screen.getByRole('button', {name: '收起完成'}));
+  expect(category).toHaveTextContent(/必交资料已交\s*1\s*\/\s*6/);
+  expect(group.getByRole('button', {name: /资料待交\s*5/})).toBeVisible();
+  expect(group.queryAllByRole('article')).toHaveLength(0);
+  const search = screen.getByRole('textbox', {name: '查找项目事务'});
+  fireEvent.change(search, {target: {value: '充电机'}});
+  expect(group.getByRole('article', {name: '事务 充电机确认'})).toBeVisible();
+  fireEvent.change(search, {target: {value: ''}});
+  expect(group.queryByRole('article', {name: '事务 充电机确认'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: /待完成\s*2/}));
+  expect(group.getAllByRole('article')).toHaveLength(2);
+  expect(group.getByRole('article', {name: '事务 现场流程梳理'})).toBeVisible();
+});
+
+it('全部收起和展开控制每个分类，点分类只影响当前分类', () => {
+  renderManaged(duplicateCategories);
+  const first = screen.getByRole('region', {name: '分类 1 检查'});
+  const second = screen.getByRole('region', {name: '分类 2 检查'});
+  fireEvent.click(screen.getByRole('button', {name: '全部收起'}));
+  expect(screen.queryAllByRole('article')).toHaveLength(0);
+  fireEvent.click(within(second).getByRole('button', {name: '展开分类 2 检查'}));
+  expect(within(first).queryAllByRole('article')).toHaveLength(0);
+  expect(within(second).getByRole('article', {name: '事务 第二项'})).toBeVisible();
+  fireEvent.click(within(second).getByRole('button', {name: '收起分类 2 检查'}));
+  expect(screen.queryAllByRole('article')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', {name: '全部展开'}));
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+});
+
+it('勾选成功后自动收起，逐车最后一台确认后即使采购待到货也收起', async () => {
+  const item = {id: 'i1', step_id: 's1', name: '定位标尺', arrived: false};
+  const data = {...sample, documents: [], items: [item], marks: [{id: 'm1', step_id: 's1', vehicle_id: 'v1'}]};
+  const save = vi.fn().mockResolvedValue(undefined);
+  const view = renderManaged(data, undefined, save);
+  const complete = screen.getByRole('button', {name: '完成 现场确认'});
+  complete.focus();
+  fireEvent.click(complete);
+  await waitFor(() => expect(save).toHaveBeenCalledWith('work', data.work[0], 'done', false, true));
+  const completedWork = {...data, work: [{...data.work[0], done: true}]};
+  view.rerender(managedView(completedWork));
+  expect(screen.queryByRole('article', {name: '事务 现场确认'})).not.toBeInTheDocument();
+  expect(screen.getByRole('article', {name: '事务 激光标定'})).toBeVisible();
+  const vehiclesDone = {...completedWork, marks: [...data.marks, {id: 'm2', step_id: 's1', vehicle_id: 'v2'}]};
+  view.rerender(managedView(vehiclesDone));
+  expect(screen.queryByRole('article', {name: '事务 激光标定'})).not.toBeInTheDocument();
+  const category = screen.getByRole('region', {name: '分类 实施准备'});
+  expect(category).toHaveTextContent(/待到货\s*1/);
+  fireEvent.click(within(category).getByRole('button', {name: '展开分类 实施准备'}));
+  expect(screen.getByRole('article', {name: '事务 激光标定'})).toBeVisible();
+});
+
+it('项目和逐车检查要点直接展示，可勾选办理和逐车展开，资料详情按需打开',async()=>{
  const save=vi.fn().mockResolvedValue(undefined), mark=vi.fn().mockResolvedValue(undefined);
- renderManaged(sample,undefined,save,mark);
+ const data={...sample,work:[{...sample.work[0], checks:[{id:'c2',name:'现场通道畅通',description:'按现场预定路线检查通道净宽',required:true,safety:true}]}]};
+ renderManaged(data,undefined,save,mark);
  expect(screen.getByRole('region',{name:'分类 实施准备'})).toBeVisible();
- expect(screen.queryByText('停车距离验证')).not.toBeInTheDocument();
+ const workRow = within(screen.getByRole('article', {name:'事务 现场确认'}));
+ expect(workRow.getByText('现场通道畅通')).toBeVisible();
+ expect(workRow.getByText('按现场预定路线检查通道净宽')).toBeVisible();
+ expect(workRow.getByText('安全')).toBeVisible();
+ expect(within(screen.getByRole('article', {name:'事务 激光标定'})).getByText('停车距离验证')).toBeVisible();
  expect(screen.queryByText('标定报告 · AGV-001')).not.toBeInTheDocument();
  expect(screen.queryByRole('button',{name:'修改分类'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'完成 现场确认'}));
- await waitFor(()=>expect(save).toHaveBeenCalledWith('work',sample.work[0],'done',false,true));
+ await waitFor(()=>expect(save).toHaveBeenCalledWith('work',data.work[0],'done',false,true));
  fireEvent.click(screen.getByRole('button',{name:'展开激光标定逐车执行'}));
  fireEvent.click(screen.getByRole('button',{name:'AGV-002 激光标定'}));
  await waitFor(()=>expect(mark).toHaveBeenCalledWith('v2','s1',true));
  fireEvent.click(screen.getByRole('button',{name:'查看详情 激光标定'}));
- expect(await screen.findByText('停车距离验证')).toBeVisible();
+ expect(within(await screen.findByRole('dialog', {name: '激光标定'})).getByText('停车距离验证')).toBeVisible();
  expect(screen.getByText('标定报告 · AGV-001')).toBeVisible();
  expect(await screen.findByRole('button',{name:'修改分类'})).toBeVisible();
 });

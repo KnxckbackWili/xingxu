@@ -1,23 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Drawer, Input, Select, Tag } from 'antd';
-import { CarOutlined, DownOutlined, FolderOpenOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { CarOutlined, DownOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { dateText, type Row, type Snapshot } from '../api/types';
 import { post } from '../api/client';
 import { CheckButton, EmptyState } from './Shared';
 import Person from './Person';
 import { AddRow, EditableCell } from './EditableGrid';
 import TransactionTools, { useTransactionGuard } from './TransactionTools';
-import { DocumentRequirement, RequirementContent } from './RequirementDetails';
+import { DocumentRequirement, RequirementChecks, RequirementContent } from './RequirementDetails';
 import { projectOutline, transactionCategory, flattenTasks, type ListedTask, type ProjectNode } from './projectOutlineModel';
 import './project-outline.css';
 export { projectOutline } from './projectOutlineModel';
 export type { ProjectNode } from './projectOutlineModel';
 
+const foldOptions = [
+  { mode: 'auto', label: '收起完成' },
+  { mode: 'closed', label: '全部收起' },
+  { mode: 'open', label: '全部展开' },
+] as const;
+type FoldMode = typeof foldOptions[number]['mode'];
+type CategoryMode = FoldMode | 'documents' | 'items';
+type ListView = { mode: FoldMode; categories: Map<string, CategoryMode> };
+const automaticView: ListView = { mode: 'auto', categories: new Map() };
+const matchingView: ListView = { mode: 'open', categories: new Map() };
+
 const kindLabels = { work: '项目一次', step: '每车一次', item: '历史物品', document: '历史资料', group: '分类' };
 const completionName = (row: Row, users?: Row[]) => row.done_by_name || users?.find(user => user.id === row.done_by)?.display_name;
-function CompletionInfo({ row, users }: { row: Row; users?: Row[] }) {
-  return <div className="transaction-completion" aria-label="完成记录"><span>完成人 <Person name={completionName(row, users)} fallback="未记录" /></span><span>完成时间 <time dateTime={row.done_at || undefined}>{row.done_at ? dateText(row.done_at) : '未记录'}</time></span></div>;
+function CompletionInfo({ row, users, showDone = false }: { row: Row; users?: Row[]; showDone?: boolean }) {
+  return <div className="transaction-completion" aria-label="完成记录">{showDone && <span className="transaction-done-label">已办理</span>}<span><span className="completion-label">完成人</span> <Person name={completionName(row, users)} fallback="未记录" /></span><span><span className="completion-label">完成时间</span> <time dateTime={row.done_at || undefined}>{row.done_at ? dateText(row.done_at) : '未记录'}</time></span></div>;
 }
 
 export default function ProjectOutline({ data, files, onSave, onMark, onRefresh }: {
@@ -37,12 +48,24 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   const [detailSection, setDetailSection] = useState('');
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(new Set<string>());
+  const [browseView, setBrowseView] = useState(automaticView);
+  const [searchView, setSearchView] = useState<{ query: string; view: ListView }>();
   const [dirtyTasks, setDirtyTasks] = useState(new Map<string, ListedTask>());
   const [quickDirty, setQuickDirty] = useState(new Set<string>());
   const quickCategories = useRef(new Map<string, { name: string; chapter: string }>());
   const [toolsDirty, setToolsDirty] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const lastFocusedRow = useRef<{ row: HTMLElement; category: HTMLElement }>();
+  useLayoutEffect(() => {
+    const previous = lastFocusedRow.current;
+    if (!previous || previous.row.isConnected) return;
+    lastFocusedRow.current = undefined;
+    if (document.activeElement !== document.body) return;
+    const groupButton = previous.category.isConnected && previous.category.querySelector<HTMLButtonElement>('.transaction-category-toggle');
+    const target = groupButton || listRef.current?.parentElement?.querySelector<HTMLButtonElement>('.project-outline-filters button[aria-pressed=true]');
+    target?.focus({ preventScroll: true });
+  }, [data, files, dirtyTasks]);
   const busyRef = useRef(false);
   const writing = useRef(0);
   const selectedSnapshot = useRef<ProjectNode>();
@@ -74,23 +97,48 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   }, []);
   const supporting = new Set([...data.documents.map(doc => doc.blank_file_id), ...[...data.work, ...data.steps].flatMap(row => (row.reference_docs || []).map((ref: Row) => ref.file_id))].filter(Boolean));
   const submittedFiles = files.filter(file => !file.deleted_at && !supporting.has(file.id));
-  const hasSubmission = (doc: Row) => submittedFiles.some(file => file.owner_kind === 'document' && file.owner_id === doc.id);
+  const submittedIds = new Set(submittedFiles.filter(file => file.owner_kind === 'document').map(file => file.owner_id));
+  const hasSubmission = (doc: Row) => submittedIds.has(doc.id);
   const vehicleDone = (node: ProjectNode) => data.vehicles.filter(vehicle => data.marks.some(mark => mark.vehicle_id === vehicle.id && mark.step_id === node.row?.id && !mark.deleted_at)).length;
   const stateFor = (node: ProjectNode) => {
-    const docs = node.documents.filter(doc => doc.required !== false && !hasSubmission(doc)).length;
+    const required = node.documents.filter(doc => doc.required !== false);
+    const docs = required.filter(doc => !hasSubmission(doc)).length;
     const items = node.items.filter(item => !item.arrived).length;
-    const pending = node.kind === 'work' ? !node.row?.done : node.kind === 'step' ? !data.vehicles.length || vehicleDone(node) < data.vehicles.length : node.kind === 'item' ? !node.row?.arrived : false;
-    return { docs, items, pending: pending || docs > 0 || items > 0 };
+    const pending = node.kind === 'work' ? !node.row?.done : node.kind === 'step' ? !data.vehicles.length || vehicleDone(node) < data.vehicles.length : node.kind === 'item' ? !node.row?.arrived : docs > 0;
+    return { docs, required: required.length, items, executionPending: pending, pending: pending || docs > 0 || items > 0 };
   };
   const inScope = (node: ProjectNode) => !scope || node.kind === (scope === 'project' ? 'work' : 'step');
   const term = keyword.trim().toLowerCase();
-  const matches = ({ node, category }: ListedTask) => !term || `${node.name} ${node.number} ${category} ${node.row?.note || ''} ${node.documents.map(doc => doc.name).join(' ')} ${node.items.map(item => item.name).join(' ')} ${(node.row?.reference_docs || []).map((ref: Row) => ref.name).join(' ')}`.toLowerCase().includes(term);
-  const count = entries.filter(entry => inScope(entry.node)).length;
-  const pendingCount = entries.filter(entry => inScope(entry.node) && stateFor(entry.node).pending).length;
-  const groups = new Map<string, { name: string; chapter: string; rows: ListedTask[] }>();
-  for (const entry of entries) {
+  // Search and pending filters reveal their matches without changing the normal list.
+  const query = term || pendingOnly ? JSON.stringify([term, pendingOnly, scope]) : '';
+  const view = query ? (searchView?.query === query ? searchView.view : matchingView) : browseView;
+  const changeView = (next: ListView) => {
+    if (query) setSearchView({ query, view: next });
+    else setBrowseView(next);
+  };
+  const setCategory = (key: string, mode: CategoryMode) => {
+    const categories = new Map(view.categories);
+    if (categories.get(key) === mode) categories.delete(key);
+    else categories.set(key, mode);
+    const apply = () => changeView({ ...view, categories });
+    const editingHere = quickDirty.has(key) || [...dirtyTasks.values()].some(task => task.categoryKey === key);
+    if (mode === 'closed' && editingHere) guard(apply);
+    else apply();
+  };
+  const matches = ({ node, category }: ListedTask) => !term || [
+    node.name, node.number, category, node.row?.note,
+    ...node.documents.map(doc => doc.name), ...node.items.map(item => item.name),
+    ...(node.row?.reference_docs || []).map((ref: Row) => ref.name),
+    ...(node.row?.checks || []).map((check: Row) => `${check.name} ${check.description || ''}`),
+  ].join(' ').toLowerCase().includes(term);
+  const evaluated = entries.map(entry => ({ ...entry, state: stateFor(entry.node) }));
+  const scoped = evaluated.filter(entry => inScope(entry.node));
+  const count = scoped.length;
+  const pendingCount = scoped.filter(entry => entry.state.pending).length;
+  const groups = new Map<string, { name: string; chapter: string; rows: typeof evaluated }>();
+  for (const entry of evaluated) {
     if (!groups.has(entry.categoryKey)) groups.set(entry.categoryKey, { name: entry.category, chapter: entry.chapter, rows: [] });
-    if (dirtyTasks.has(entry.node.key) || inScope(entry.node) && matches(entry) && (!pendingOnly || stateFor(entry.node).pending)) groups.get(entry.categoryKey)!.rows.push(entry);
+    if (dirtyTasks.has(entry.node.key) || inScope(entry.node) && matches(entry) && (!pendingOnly || entry.state.pending)) groups.get(entry.categoryKey)!.rows.push(entry);
   }
   if (!entries.length) groups.set('uncategorized', { name: '', chapter: '', rows: [] });
   for (const key of quickDirty) if (!groups.has(key)) groups.set(key, { name: quickCategories.current.get(key)?.name || '', chapter: quickCategories.current.get(key)?.chapter || '', rows: [] });
@@ -113,18 +161,17 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
     const mark = data.marks.find(row => row.vehicle_id === vehicle.id && row.step_id === node.row?.id && !row.deleted_at);
     return <div key={vehicle.id}><span>{vehicle.vehicle_no}</span><CheckButton checked={!!mark} label={`${vehicle.vehicle_no} ${node.name}`} by={mark && completionName(mark, data.users)} date={mark?.done_at} onChange={done => onMark(vehicle.id, node.row!.id, done)} />{mark && <CompletionInfo row={mark} users={data.users} />}</div>;
   }) : <p className="muted">还没有车辆。<Link to={`/projects/${data.project.id}/vehicles`}>添加车辆</Link></p>}</div>;
-  const summary = (node: ProjectNode) => {
-    const state = stateFor(node), references = node.row?.reference_docs?.length || 0, checks = node.row?.checks?.length || 0;
+  const summary = (node: ProjectNode, state: ReturnType<typeof stateFor>, gapsOnly: boolean) => {
+    const references = node.row?.reference_docs?.length || 0;
     return <div className="transaction-summary">
       {node.kind === 'step' && <Button type="text" className="transaction-vehicle-toggle"
         aria-label={`${expanded.has(node.key) ? '收起' : '展开'}${node.name}逐车执行`} aria-expanded={expanded.has(node.key)}
         onClick={() => toggleVehicles(node.key)}>
         逐车已做 {vehicleDone(node)}/{data.vehicles.length} 台 <DownOutlined aria-hidden />
       </Button>}
-      {references > 0 && <Button type="text" onClick={() => openDetails(node, '可查看资料')}>参考资料 {references}</Button>}
-      {node.documents.length > 0 && <Button type="text" className={state.docs ? 'has-gap' : ''} onClick={() => openDetails(node, '待提交资料')}>{state.docs ? `资料待交 ${state.docs}` : `资料已交 ${node.documents.filter(hasSubmission).length}/${node.documents.length}`}</Button>}
-      {node.items.length > 0 && <Button type="text" className={state.items ? 'has-gap' : ''} onClick={() => openDetails(node, '采购物品')}>{state.items ? `待到货 ${state.items}` : `已到货 ${node.items.length}`}</Button>}
-      {checks > 0 && <Button type="text" onClick={() => openDetails(node, '检查要求')}>检查要点 {checks}</Button>}
+      {!gapsOnly && references > 0 && <Button type="text" onClick={() => openDetails(node, '可查看资料')}>参考资料 {references}</Button>}
+      {node.documents.length > 0 && (!gapsOnly || state.docs > 0) && <Button type="text" className={state.docs ? 'has-gap' : ''} onClick={() => openDetails(node, '待提交资料')}>{state.docs ? `资料待交 ${state.docs}` : `资料已交 ${node.documents.filter(hasSubmission).length}/${node.documents.length}`}</Button>}
+      {node.items.length > 0 && (!gapsOnly || state.items > 0) && <Button type="text" className={state.items ? 'has-gap' : ''} onClick={() => openDetails(node, '采购物品')}>{state.items ? `待到货 ${state.items}` : `已到货 ${node.items.length}`}</Button>}
     </div>;
   };
   return <div className="project-transactions">
@@ -154,44 +201,106 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
         </div>}
       </>}
     </TransactionTools>
-    <div className="transaction-categories" ref={listRef}>
+    {visibleGroups.length > 0 && <div className="transaction-fold-toolbar" role="group" aria-label="分类显示">
+      <span>分类显示</span>
+      <div>{foldOptions.map(option => <button type="button" key={option.mode}
+        aria-pressed={view.mode === option.mode && !view.categories.size}
+        onClick={() => {
+          const apply = () => changeView({ mode: option.mode, categories: new Map() });
+          if (option.mode === 'closed' && (dirtyTasks.size > 0 || quickDirty.size > 0)) guard(apply);
+          else apply();
+        }}>
+        {option.label}
+      </button>)}</div>
+    </div>}
+    <div className="transaction-categories" ref={listRef} onFocusCapture={event => {
+      const row = event.target.closest<HTMLElement>('[data-task-key]');
+      const category = row?.closest<HTMLElement>('.transaction-category');
+      lastFocusedRow.current = row && category ? { row, category } : undefined;
+    }}>
       {visibleGroups.map(([key, group]) => {
         const label = groupLabel(group) || '未分类';
-        const pending = group.rows.filter(entry => stateFor(entry.node).pending).length;
+        const mode = view.categories.get(key) || view.mode;
+        const totals = group.rows.reduce((sum, { node, state }) => {
+          sum.done += Number(!state.executionPending);
+          sum.required += state.required;
+          sum.docsMissing += state.docs;
+          sum.itemsMissing += state.items;
+          sum.optional += node.documents.length - state.required;
+          sum.optionalSent += node.documents.filter(doc => doc.required === false && hasSubmission(doc)).length;
+          return sum;
+        }, { done: 0, required: 0, docsMissing: 0, itemsMissing: 0, optional: 0, optionalSent: 0 });
+        const visibleRows = group.rows.filter(({ node, state }) => {
+          if (dirtyTasks.has(node.key)) return true;
+          switch (mode) {
+            case 'closed': return false;
+            case 'open': return true;
+            case 'documents': return state.docs > 0;
+            case 'items': return state.items > 0;
+            case 'auto': return state.executionPending;
+          }
+        });
+        const isOpen = visibleRows.length > 0 || quickDirty.has(key) || (!group.rows.length && mode !== 'closed');
+        const rowsId = `transaction-rows-${encodeURIComponent(key)}`;
+        const showMore = isOpen && visibleRows.length < group.rows.length;
         return <section className="transaction-category" aria-label={`分类 ${label}`} key={`${key}:${editorVersion}`}>
-          <header>
-            <h2 id={`transaction-category-${key}`} tabIndex={-1}><FolderOpenOutlined aria-hidden />{label}</h2>
-            <span className="transaction-count">{group.rows.length} 项</span>
-            {group.rows.length > 0 && <span className={`transaction-category-state ${pending ? '' : 'all-done'}`}>{pending ? `待完成 ${pending}` : '全部完成'}</span>}
+          <header className="transaction-category-header">
+            <h2 id={`transaction-category-${key}`} tabIndex={-1}>
+              <button type="button" className="transaction-category-toggle" aria-expanded={isOpen}
+                aria-label={`${isOpen ? '收起' : '展开'}分类 ${label}`} aria-controls={rowsId}
+                onClick={() => setCategory(key, isOpen ? 'closed' : 'open')}>
+                <RightOutlined aria-hidden />{label}
+              </button>
+            </h2>
+            <div className="transaction-group-progress">
+              {showMore ? <button className="transaction-category-progress" type="button" title="展开此分类的全部事务"
+                onClick={() => setCategory(key, 'open')}>已办理 {totals.done}/{group.rows.length}<DownOutlined aria-hidden /></button>
+                : <span>已办理 {totals.done}/{group.rows.length}</span>}
+            </div>
+            <div className="transaction-category-status">
+              {totals.required > 0 && <span>必交资料已交 {totals.required - totals.docsMissing}/{totals.required}</span>}
+              {totals.optional > 0 && <span>选交资料已交 {totals.optionalSent}/{totals.optional}</span>}
+              {!totals.required && !totals.optional && !isOpen && <span>无提交要求</span>}
+              {totals.docsMissing > 0 && <button type="button" className="transaction-gap-toggle" aria-pressed={mode === 'documents'}
+                aria-controls={rowsId} onClick={() => setCategory(key, 'documents')}>资料待交 {totals.docsMissing}</button>}
+              {totals.itemsMissing > 0 && <button type="button" className="transaction-gap-toggle" aria-pressed={mode === 'items'}
+                aria-controls={rowsId} onClick={() => setCategory(key, 'items')}>待到货 {totals.itemsMissing}</button>}
+            </div>
           </header>
-          {group.rows.map(entry => {
-            const { node } = entry;
-            const { row } = node;
-            const transaction = !!row && (node.kind === 'work' || node.kind === 'step');
-            const kind = node.kind === 'step' ? 'steps' : 'work';
-            return <article className="transaction-row" aria-label={`事务 ${node.name}`} data-task-key={node.key} key={node.key}
-              onChangeCapture={event => { if ((event.target as HTMLElement).closest('.edit-cell')) setDirtyTasks(old => new Map(old).set(node.key, entry)); }}>
-              <div className="transaction-check">
-                {node.kind === 'work' && row
-                  ? <CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={completionName(row, data.users)} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} />
-                  : node.kind === 'step' ? <CarOutlined aria-label={kindLabels.step} title={kindLabels.step} /> : <span className="transaction-scope">{kindLabels[node.kind]}</span>}
-              </div>
-              <div className="transaction-name">
-                {transaction ? <EditableCell label="事务名称" value={row.name} onSave={(from,to) => withWrite(() => onSave(kind, row, 'name', from, to))} /> : <strong>{node.name}</strong>}
-                {node.kind === 'work' && row?.done && <span className="transaction-done-label">已办理</span>}
-              </div>
-              {transaction && <div className="transaction-note">
-                <EditableCell label="办理说明" placeholder="＋说明" value={row.note || ''} onSave={(from,to) => withWrite(() => onSave(kind, row, 'note', from, to))} />
-              </div>}
-              <Button type="text" className="transaction-details" aria-label={`查看详情 ${node.name}`} title="查看详情" onClick={() => openDetails(node)}>
-                <span>详情</span><RightOutlined aria-hidden />
-              </Button>
-              {summary(node)}
-              {node.kind === 'work' && row?.done && <CompletionInfo row={row} users={data.users} />}
-              {node.kind === 'step' && expanded.has(node.key) && <div className="transaction-inline-vehicles">{vehiclesFor(node)}</div>}
-            </article>;
-          })}
-          <div className="transaction-quick-add" onChangeCapture={event => { const value = (event.target as HTMLInputElement).value; if (value) quickCategories.current.set(key, { name: group.name, chapter: group.chapter }); else quickCategories.current.delete(key); setQuickDirty(old => { const next = new Set(old); value ? next.add(key) : next.delete(key); return next; }); }}>
+          <div id={rowsId}>
+            {visibleRows.map(entry => {
+              const { node, state } = entry;
+              const { row } = node;
+              const transaction = !!row && (node.kind === 'work' || node.kind === 'step');
+              const kind = node.kind === 'step' ? 'steps' : 'work';
+              const followUp = node.kind === 'work' && row?.done && state.pending && !term;
+              return <article className={`transaction-row${followUp ? ' transaction-followup' : ''}`} aria-label={`事务 ${node.name}`} data-task-key={node.key} key={node.key}
+                onChangeCapture={event => { if ((event.target as HTMLElement).closest('.edit-cell')) setDirtyTasks(old => new Map(old).set(node.key, entry)); }}>
+                <div className="transaction-check">
+                  {node.kind === 'work' && row
+                    ? <CheckButton checked={!!row.done} label={`完成 ${row.name}`} by={completionName(row, data.users)} date={row.done_at} onChange={done => onSave('work', row, 'done', row.done, done)} />
+                    : node.kind === 'step' ? <CarOutlined aria-label={kindLabels.step} title={kindLabels.step} /> : <span className="transaction-scope">{kindLabels[node.kind]}</span>}
+                </div>
+                <div className="transaction-name">
+                  {transaction ? <EditableCell label="事务名称" value={row.name} onSave={(from,to) => withWrite(() => onSave(kind, row, 'name', from, to))} /> : <strong>{node.name}</strong>}
+                  {node.kind === 'work' && row?.done && !followUp && <span className="transaction-done-label">已办理</span>}
+                </div>
+                {transaction && <div className="transaction-note">
+                  <EditableCell label="办理说明" placeholder="＋说明" value={row.note || ''} onSave={(from,to) => withWrite(() => onSave(kind, row, 'note', from, to))} />
+                </div>}
+                <Button type="text" className="transaction-details" aria-label={`查看详情 ${node.name}`} title="查看详情" onClick={() => openDetails(node)}>
+                  <span>详情</span><RightOutlined aria-hidden />
+                </Button>
+                <div className="transaction-row-foot">
+                  {summary(node, state, followUp)}
+                  {node.kind === 'work' && row?.done && <CompletionInfo row={row} users={data.users} showDone={followUp} />}
+                </div>
+                <RequirementChecks checks={row?.checks} inline ariaHidden={drawerOpen || undefined} />
+                {node.kind === 'step' && expanded.has(node.key) && <div className="transaction-inline-vehicles">{vehiclesFor(node)}</div>}
+              </article>;
+            })}
+          </div>
+          <div className="transaction-quick-add" hidden={!isOpen} onChangeCapture={event => { const value = (event.target as HTMLInputElement).value; if (value) quickCategories.current.set(key, { name: group.name, chapter: group.chapter }); else quickCategories.current.delete(key); setQuickDirty(old => { const next = new Set(old); value ? next.add(key) : next.delete(key); return next; }); }}>
             <AddRow placeholder={`添加${group.name ? `「${group.name}」` : ''}事务，回车保存`} onAdd={async (name,id) => {
               await withWrite(async () => { await post(`/projects/${data.project.id}/work`, {id,name,stage:group.name,chapter:group.chapter,note:''}); await onRefresh(); });
               quickCategories.current.delete(key); setQuickDirty(old => { const next = new Set(old); next.delete(key); return next; }); clearFilters();

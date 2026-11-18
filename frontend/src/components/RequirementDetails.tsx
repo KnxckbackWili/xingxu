@@ -66,15 +66,26 @@ export function RequirementContent({ row, documents, files, vehicles, projectId,
           {ref.note && <p className="requirement-note">{ref.note}</p>}
         </li>)}</ul>
       </section>}
-      {checks.length > 0 && <section aria-label="检查要求">
-        <h3>检查要点 <span className="count-label">{checks.length}</span></h3>
-        <ol className="requirement-checks">{checks.map((check, index) => <li key={check.id || index}>
-          <div><strong>{check.name}</strong> {check.safety && <Tag className="requirement-safety">安全</Tag>} {check.required === false && <Tag>选做</Tag>}</div>
-          {check.description && <p>{check.description}</p>}
-        </li>)}</ol>
-      </section>}
+      <RequirementChecks checks={checks} />
     </div>}
   </div>;
+}
+
+export function RequirementChecks({ checks, inline, ariaHidden }: {
+  checks?: Row[]; inline?: boolean; ariaHidden?: boolean;
+}) {
+  if (!checks?.length) return null;
+  return <section aria-label="检查要求" aria-hidden={ariaHidden} className={inline ? 'transaction-inline-checks' : undefined}>
+    <h3>检查要点 <span className="count-label">{checks.length}</span></h3>
+    <ol className="requirement-checks">
+      {checks.map((check, index) => <li key={check.id || index}>
+        <strong>{check.name}</strong>
+        {check.safety && <Tag className="requirement-safety">安全</Tag>}
+        <Tag>{check.required === false ? '选做' : '必做'}</Tag>
+        {check.description?.trim() && <p>{check.description}</p>}
+      </li>)}
+    </ol>
+  </section>;
 }
 
 export function DocumentRequirement({ doc, files, vehicles, projectId, onRefresh }: {
