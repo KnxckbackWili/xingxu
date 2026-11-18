@@ -5,6 +5,10 @@
   --agv-primary-strong: #1d4fd7;
   --agv-link: #2563eb;
   --agv-on-primary: #fff;
+  --agv-photo-text: #fff;
+  --agv-photo-base: #273747;
+  --agv-photo-shade: rgb(12 23 35 / 58%);
+  --agv-photo-scrim: rgb(10 20 31 / 88%);
   --agv-primary-soft: #eef4ff;
   --agv-bg-layout: #f3f5f9;
   --agv-bg-container: #fff;

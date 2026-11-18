@@ -17,7 +17,8 @@ import {
   PlusOutlined,
   ArrowRightOutlined,
   DownOutlined,
-  CheckCircleFilled,
+  CheckOutlined,
+  SearchOutlined,
   FolderOpenOutlined,
   DeleteOutlined,
 } from "@ant-design/icons";
@@ -27,6 +28,7 @@ import {
   labels,
   list,
   uuid,
+  type Kind,
   type OverviewProject,
   type Row,
 } from "../api/types";
@@ -142,67 +144,112 @@ export function ProjectCreate({
     </>
   );
 }
+const gapText: Record<Kind, { mobileLabel: string; pending: string }> = {
+  vehicles: { mobileLabel: "待办车辆", pending: "台待完成" },
+  work: { mobileLabel: "待办事务", pending: "项待执行" },
+  issues: { mobileLabel: "未关问题", pending: "个待处理" },
+  documents: { mobileLabel: "待交资料", pending: "份待提交" },
+  items: { mobileLabel: "待到物品", pending: "项待到货" },
+};
+
+function pendingUrl(projectId: string, kind: Kind) {
+  return kind === "work"
+    ? `/projects/${projectId}/plan?pending=1&scope=project`
+    : `/projects/${projectId}/${kind}?pending=1`;
+}
+
+function ProjectSummary({ project }: { project: OverviewProject }) {
+  const [expanded, setExpanded] = useState(false);
+  const totalVehicles = project.totals?.vehicles || 0;
+  const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
+  const detailId = `project-details-${project.id}`;
+  return (
+    <article className="overview-project" aria-label={project.name}>
+      <div className="overview-line">
+        <Link className="overview-project-link" aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
+          <span className="overview-project-icon"><FolderOpenOutlined /></span>
+          <span className="overview-identity">
+            <strong>{project.name}<ArrowRightOutlined /></strong>
+            {(project.customer || project.contract_no) && (
+              <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
+            )}
+            {totalVehicles > 0 && <small>车辆已完成 {totalVehicles - (project.gaps?.vehicles || 0)} / {totalVehicles} 台</small>}
+          </span>
+        </Link>
+        <div className="overview-metrics">
+          {kinds.map(kind => {
+            const count = project.gaps?.[kind] || 0;
+            const status = count ? `${count} ${gapText[kind].pending}` : "无待办";
+            return (
+              <Link
+                key={kind}
+                className="overview-metric"
+                to={pendingUrl(project.id, kind)}
+                aria-label={`${project.name}，${labels[kind]}，${status}`}
+              >
+                <span className="metric-category">{gapText[kind].mobileLabel}</span>
+                <span className="metric-value">
+                  {count ? <strong>{count}</strong> : <CheckOutlined />}
+                  <span className="metric-description">{count ? gapText[kind].pending : "无待办"}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="project-details-toggle"
+          aria-label={`${expanded ? "收起" : "查看"}${project.name}待办明细`}
+          aria-expanded={expanded}
+          aria-controls={detailId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "收起" : "明细"}<DownOutlined />
+        </button>
+      </div>
+      {expanded && <div className="overview-details" id={detailId}>
+        {pendingKinds.length === 0 && <p><CheckOutlined /> 当前项目无待办</p>}
+        {pendingKinds.map(kind => (
+          <section key={kind}>
+            <h3>{labels[kind]} <span>{project.gaps[kind]}</span></h3>
+            <ul>
+              {project.details?.[kind]?.map(detail => (
+                <li key={detail.id}>
+                  <Link to={pendingUrl(project.id, kind)}>
+                    {detail.label}
+                    {"missing" in detail && Array.isArray(detail.missing) && detail.missing.length > 0
+                      ? ` · ${detail.missing.join("、")}` : ""}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>}
+    </article>
+  );
+}
+
 export default function Home() {
   const { data, loading, error, refresh } = useSnapshot<{
     projects: OverviewProject[];
     rev: number;
   }>("/overview");
-  const [expanded, setExpanded] = useState<string[]>([]),
-    [search, setSearch] = useState(""),
+  const [search, setSearch] = useState(""),
     [trashOpen, setTrashOpen] = useState(false);
   const navigate = useNavigate();
+  const query = search.trim().toLowerCase();
   const projects = (data?.projects || []).filter((p) =>
     `${p.name} ${p.customer} ${p.contract_no}`
       .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+      .includes(query),
   );
   const active = projects.filter((p) => !p.is_closed),
     closed = projects.filter((p) => p.is_closed);
-  const toggleDetails = (id: string) =>
-    setExpanded((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
-  const gap = (p: OverviewProject, k: (typeof kinds)[number]) => (
-    <Link
-      className={`gap ${p.gaps?.[k] ? "missing" : "complete"}`}
-      title={k === "work" ? "未确认执行的项目事务；关联资料与采购到货可在事务内继续跟进。" : undefined}
-      to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
-    >
-      {p.gaps?.[k] ? (
-        <>
-          <strong>{p.gaps[k]}</strong>
-          <span>
-            {k === "vehicles"
-              ? "台待完成"
-              : k === "work"
-                ? "项待执行"
-                : k === "issues"
-                  ? "个待处理"
-                  : k === "documents"
-                    ? "份待提交"
-                    : "项待到货"}
-          </span>
-        </>
-      ) : (
-        <>
-          <CheckCircleFilled />
-          <span>{k === "work" ? "执行已完成" : k === "issues" ? "无待办" : "已齐备"}</span>
-        </>
-      )}
-      {k === "vehicles" && (
-        <small>
-          已完成 {(p.totals?.vehicles || 0) - (p.gaps?.vehicles || 0)} /{" "}
-          {p.totals?.vehicles || 0}
-        </small>
-      )}
-    </Link>
-  );
   return (
     <div className="home-page">
       <PageTitle
-        eyebrow="项目工作台"
         title="项目总览"
-        description="查看项目进展，及时处理事务、车辆、问题、资料和物品待办。"
         actions={
           <><Button icon={<DeleteOutlined />} onClick={() => setTrashOpen(true)}>回收站</Button><ProjectCreate
             onCreated={(id) => navigate(`/projects/${id}/plan`)}
@@ -214,9 +261,9 @@ export default function Home() {
         <div className="section-heading">
           <h2>
             <span className="status-dot" />
-            进行中 <span className="count-label">{active.length}</span>
+            进行中的项目 <span className="count-label">{active.length}</span>
           </h2>
-          <Input.Search
+          <Input prefix={<SearchOutlined />}
             aria-label="搜索项目、客户或合同号"
             placeholder="搜索项目、客户或合同号"
             value={search}
@@ -227,143 +274,28 @@ export default function Home() {
         </div>
         {loading ? (
           <Loading error={error} />
+        ) : !active.length && closed.length > 0 ? (
+          <p className="overview-none">{query ? "没有匹配的进行中项目" : "当前没有进行中的项目"}</p>
         ) : !active.length ? (
           <EmptyState
-            title={search ? "没有匹配的项目" : "从第一个项目开始"}
-            description={
-              search
-                ? "换个关键词试试。"
-                : "建好清单，一起记录事务、车辆、问题、资料和物品。"
-            }
+            title={query ? "没有匹配的项目" : "从第一个项目开始"}
+            description={query ? "试试其他项目名称、客户或合同号。" : "点击「新建项目」开始记录。"}
           />
         ) : (
-          <>
-            <div className="overview-table desktop-grid">
-              <div className="overview-row overview-header">
-                <span>项目</span>
-                {kinds.map((k) => (
-                  <span key={k}>{labels[k]}</span>
-                ))}
-                <span />
-              </div>
-              {active.map((p) => (
-                <div key={p.id}>
-                  <div className="overview-row">
-                    <Link
-                      className="project-name"
-                      aria-label={`打开${p.name}`}
-                      to={`/projects/${p.id}/plan`}
-                    >
-                      <span className="project-icon"><FolderOpenOutlined /></span>
-                      <span>
-                        <strong>{p.name}</strong>
-                        <small>
-                          {p.customer || "客户待填写"}
-                          {p.contract_no && ` · ${p.contract_no}`}
-                        </small>
-                      </span>
-                    </Link>
-                    {kinds.map((k) => (
-                      <div key={k}>{gap(p, k)}</div>
-                    ))}
-                    <button
-                      className="project-details-toggle"
-                      aria-label={`${expanded.includes(p.id) ? "收起" : "查看"}${p.name}待办明细`}
-                      aria-expanded={expanded.includes(p.id)}
-                      aria-controls={`project-details-${p.id}`}
-                      onClick={() => toggleDetails(p.id)}
-                    >
-                      <span>{expanded.includes(p.id) ? "收起明细" : "待办明细"}</span>
-                      <DownOutlined />
-                    </button>
-                  </div>
-                  {expanded.includes(p.id) && (
-                    <div className="gap-details" id={`project-details-${p.id}`}>
-                      {kinds.map((k) => (
-                        <div key={k}>
-                          <h4>{labels[k]}</h4>
-                          {p.details?.[k]?.length ? (
-                            p.details[k].map((d, i) => (
-                              <Link
-                                key={d.id + i}
-                                to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
-                              >
-                                {d.label}
-                                {(d as any).missing?.length
-                                  ? ` · ${(d as any).missing.join("、")}`
-                                  : ""}
-                              </Link>
-                            ))
-                          ) : (
-                            <span className="success-text">无待办</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+          <div className="overview-list">
+            <div className="overview-line overview-labels" aria-hidden="true">
+              <span>项目</span>
+              <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
+              <span />
             </div>
-            <div className="mobile-grid project-cards">
-              {active.map((p) => (
-                <article className="project-card" key={p.id}>
-                  <Link className="project-card-title" aria-label={`打开${p.name}`} to={`/projects/${p.id}/plan`}>
-                    <FolderOpenOutlined />
-                    <strong>{p.name}</strong>
-                    <ArrowRightOutlined />
-                  </Link>
-                  <p>
-                    {p.customer || "客户待填写"}
-                    {p.contract_no && ` · ${p.contract_no}`}
-                  </p>
-                  <div className="mobile-gaps">
-                    {kinds.map((k) => (
-                      <div key={k}>
-                        <label>{labels[k]}</label>
-                        {gap(p, k)}
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    className="project-details-toggle"
-                    aria-label={`${expanded.includes(p.id) ? "收起" : "查看"}${p.name}待办明细`}
-                    aria-expanded={expanded.includes(p.id)}
-                    aria-controls={`mobile-project-details-${p.id}`}
-                    onClick={() => toggleDetails(p.id)}
-                  >
-                    <span>{expanded.includes(p.id) ? "收起明细" : "查看待办明细"}</span>
-                    <DownOutlined />
-                  </button>
-                  {expanded.includes(p.id) && (
-                    <div className="mobile-gap-details" id={`mobile-project-details-${p.id}`}>
-                      {kinds.every((kind) => !p.details?.[kind]?.length) && (
-                        <span className="success-text">当前项目无待办</span>
-                      )}
-                      {kinds.map((k) => (
-                        <div key={k}>
-                          {p.details?.[k]?.map((d, i) => (
-                            <Link
-                              key={d.id + i}
-                              to={k === "work" ? `/projects/${p.id}/plan?pending=1&scope=project` : `/projects/${p.id}/${k}?pending=1`}
-                            >
-                              {labels[k]} · {d.label}
-                              {(d as any).missing?.length
-                                ? ` · ${(d as any).missing.join("、")}`
-                                : ""}
-                            </Link>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          </>
+            {active.map(project => <ProjectSummary key={project.id} project={project} />)}
+          </div>
         )}
       </section>
       {closed.length > 0 && (
         <Collapse
+          key={query ? "search" : "browse"}
+          defaultActiveKey={query ? ["closed"] : []}
           className="ended-projects"
           ghost
           items={[
@@ -386,9 +318,6 @@ export default function Home() {
           ]}
         />
       )}
-      <div className="page-footnote">
-        <span className="sync-dot" />改动自动同步 · 点击项目名称进入，展开待办明细查看未完成内容
-      </div>
       <Drawer title="项目回收站" open={trashOpen} onClose={() => setTrashOpen(false)} width={640} destroyOnClose>
         <ProjectTrash onRestored={() => refresh(true)} />
       </Drawer>

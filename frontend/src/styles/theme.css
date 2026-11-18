@@ -119,7 +119,7 @@ h3 {
   color: var(--agv-text-secondary);
   margin: 32px 14px 10px;
 }
-.sidebar nav {
+.workspace-nav {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -144,19 +144,6 @@ h3 {
 }
 .nav-item:not(.active):hover {
   background: var(--agv-bg-subtle);
-}
-.sidebar-bottom {
-  margin-top: auto;
-  padding: 18px 14px 0;
-  font-size: 12px;
-  color: var(--agv-text-secondary);
-  border-top: 1px solid var(--agv-border-soft);
-}
-.sidebar-bottom small {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 2px;
-  margin: 10px 0 0 14px;
 }
 .main-shell {
   margin-left: var(--sidebar-width);
@@ -503,11 +490,134 @@ h3 {
   font-size: 13px;
   margin-bottom: 12px;
 }
-.project-page-heading .back-link {
-  margin-bottom: 8px;
+.project-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--agv-text-secondary);
+  font-weight: 550;
 }
-.project-page-heading .page-title h1 {
-  font-size: 24px;
+.project-home-link:hover {
+  color: var(--agv-link);
+}
+.project-page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.project-title-line, .project-heading-actions, .project-metadata, .project-metadata > span {
+  display: flex;
+  align-items: center;
+}
+.project-identity {
+  min-width: 0;
+}
+.project-title-line {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.project-title-line h1 {
+  margin: 0;
+  color: var(--agv-text);
+  overflow-wrap: anywhere;
+  font-size: 25px;
+  letter-spacing: -.025em;
+}
+.project-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 550;
+  padding: 2px 8px;
+  border-radius: var(--agv-radius);
+  color: var(--agv-success);
+  background: var(--agv-success-soft);
+}
+.project-state::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.project-state.ended {
+  color: var(--agv-text-secondary);
+  background: var(--agv-neutral-soft);
+}
+.project-metadata {
+  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--agv-text-secondary);
+  font-size: 13px;
+}
+.project-metadata > span {
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-heading-actions {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.ant-dropdown .ant-dropdown-menu .project-mobile-history {
+  display: none;
+}
+.project-heading-actions .ant-btn {
+  min-width: 40px;
+}
+.project-sections {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--agv-border);
+}
+.project-sections > a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 50px;
+  padding: 6px 12px;
+  color: var(--agv-text-secondary);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.project-sections > a:hover {
+  background: var(--agv-bg-subtle);
+  color: var(--agv-text);
+}
+.project-sections > a[aria-current] {
+  color: var(--agv-link);
+  font-weight: 650;
+}
+.project-sections > a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 6px -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--agv-primary);
+}
+.project-sections > a:focus-visible {
+  outline-offset: -3px;
+}
+.project-sections .anticon {
+  font-size: 16px;
+}
+.project-sections small {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--agv-neutral-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .project-tabs {
   display: flex;
@@ -1256,49 +1366,34 @@ tr:hover td {
   background: var(--agv-bg-container);
 }
 .login-intro {
-  background: var(--agv-primary-soft);
-  padding: 50px 60px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 100vh;
+  min-height: 100%;
+  padding: clamp(32px, 5vw, 72px);
+  background: var(--agv-bg-subtle);
+}
+@media (min-width: 701px) {
+  .login-intro {
+    color: var(--agv-photo-text);
+    background: linear-gradient(180deg, var(--agv-photo-shade), transparent 30%, transparent 50%, var(--agv-photo-scrim)), url("/agv-workshop.webp") center / cover, var(--agv-photo-base);
+  }
+  .login-intro .brand, .login-intro .brand strong span {
+    color: inherit;
+  }
 }
 .login-intro > .brand {
   padding: 0;
 }
 .login-intro h1 {
-  font-size: 40px;
-  line-height: 1.5;
-  letter-spacing: 1px;
-  font-weight: 650;
-  margin: 20px 0;
+  font-size: clamp(28px, 3vw, 44px);
+  line-height: 1.3;
+  letter-spacing: -.025em;
+  margin: 0 0 8px;
 }
-.login-intro p:not(.eyebrow) {
-  font-size: 14px;
-  line-height: 2;
-  color: var(--agv-text-secondary);
-}
-.login-intro > small {
-  font-size: 11px;
-  color: var(--agv-text-secondary);
-}
-.login-checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 30px;
-  font-size: 12px;
-  color: var(--agv-text-secondary);
-}
-.tiny-check {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-right: 10px;
-  border-radius: 50%;
-  background: var(--agv-bg-container);
-  color: var(--agv-primary);
+.login-intro p {
+  font-size: 15px;
+  margin: 0;
 }
 .login-panel {
   display: flex;
@@ -1428,6 +1523,15 @@ tr:hover td {
   .connection-status {
     display: none;
   }
+  .project-sections {
+    justify-content: space-between;
+    gap: 0;
+    padding-inline: 4px;
+  }
+  .project-sections > a {
+    gap: 4px;
+    padding-inline: 6px;
+  }
   .project-tabs {
     padding: 0 16px;
     gap: 22px;
@@ -1453,12 +1557,14 @@ tr:hover td {
     font-size: 14px;
   }
   .sidebar {
-    transform: translateX(-100%);
-    width: 240px;
-    transition: transform 0.2s;
+    display: none;
   }
-  .sidebar.mobile-open {
-    transform: translateX(0);
+  .workspace-drawer .ant-drawer-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .workspace-drawer .ant-drawer-body {
+    padding: 12px;
   }
   .main-shell {
     margin-left: 0;
@@ -1503,14 +1609,6 @@ tr:hover td {
   }
   .mobile-menu-button {
     display: inline-flex;
-  }
-  .menu-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: var(--agv-backdrop);
-    border: 0;
-    z-index: 19;
   }
   .page-title {
     align-items: flex-start;
@@ -1643,6 +1741,62 @@ tr:hover td {
     min-height: 32px;
     font-size: 13px;
     margin-bottom: 12px;
+  }
+  .project-page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 6px;
+    margin-bottom: 14px;
+  }
+  .project-identity {
+    display: contents;
+  }
+  .project-title-line {
+    align-self: center;
+    gap: 4px 6px;
+  }
+  .project-title-line h1 {
+    font-size: 20px;
+  }
+  .project-heading-actions {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 0;
+  }
+  .project-heading-actions .ant-btn {
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .project-heading-actions .project-history-button {
+    display: none;
+  }
+  .ant-dropdown .ant-dropdown-menu .project-mobile-history {
+    display: flex;
+  }
+  .project-metadata {
+    grid-column: 1 / -1;
+    gap: 3px 10px;
+    margin-top: 3px;
+    font-size: 12px;
+  }
+  .project-sections {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 0;
+  }
+  .project-sections > a {
+    flex-direction: column;
+    padding: 7px 0;
+    gap: 2px;
+    min-height: 52px;
+    font-size: 12px;
+  }
+  .project-sections small {
+    display: none;
   }
   .project-tabs {
     gap: 16px;
@@ -1968,38 +2122,30 @@ tr:hover td {
     padding-right: 0;
   }
   .login-page {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0 max(24px, calc((100vw - 370px) / 2));
+    min-height: 100svh;
   }
   .login-intro {
     min-height: 0;
-    padding: 28px 24px;
-    gap: 30px;
+    padding: clamp(36px, 12vh, 90px) 0 32px;
+    background: transparent;
   }
-  .login-intro h1 {
-    font-size: 25px;
-    margin: 10px 0;
-  }
-  .login-intro > div:nth-child(2) > p:not(.eyebrow),
-  .login-checklist,
-  .login-intro > small {
+  .login-intro > div:nth-child(2) {
     display: none;
   }
   .login-intro .brand-symbol {
-    height: 34px;
-    width: 34px;
-    font-size: 18px;
-  }
-  .login-intro .brand strong {
+    height: 38px;
+    width: 38px;
     font-size: 20px;
   }
   .login-panel {
-    padding: 34px 24px 55px;
+    padding: 0 0 28px;
   }
   .login-form h2 {
-    font-size: 23px;
-  }
-  .login-form > p {
-    font-size: 12px;
+    font-size: 25px;
   }
   .login-form .ant-input,
   .login-form .ant-input-affix-wrapper {

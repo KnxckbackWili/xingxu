@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useBlocker } from 'react-router-dom';
 import { Alert, AutoComplete, Button, Drawer, Input, Modal, Select, message } from 'antd';
@@ -31,11 +31,12 @@ export function useTransactionGuard(dirty: boolean, busy: MutableRefObject<boole
 type CategoryOption = { name: string; chapter: string; label: string };
 type Draft = { categories: CategoryOption[]; id: string; name: string; category: string; scope: 'work' | 'steps'; note: string; initialCategory: string };
 type CategoryDraft = { categories: CategoryOption[]; row: Row; kind: 'work' | 'step'; value: string; initialValue: string };
-export default function TransactionTools({ data, selected, onRefresh, onCreated, beforeOpen, onDirty, busyRef, actionsTarget, onDeleted }: {
+export default function TransactionTools({ data, selected, onRefresh, onCreated, beforeOpen, onDirty, busyRef, actionsTarget, onDeleted, children }: {
   data: Snapshot; selected?: ProjectNode; actionsTarget?: HTMLElement | null; onRefresh: () => Promise<unknown>;
   onCreated: (key: string) => void; beforeOpen: (action: () => void) => void;
   onDirty: (dirty: boolean) => void; busyRef: MutableRefObject<boolean>;
   onDeleted?: () => void;
+  children: (openAdd: () => void, openTools: () => void) => ReactNode;
 }) {
   const [draft, setDraft] = useState<Draft>();
   const [categoryDraft, setCategoryDraft] = useState<CategoryDraft>();
@@ -99,8 +100,13 @@ export default function TransactionTools({ data, selected, onRefresh, onCreated,
     [ids[index], ids[target]] = [ids[target], ids[index]];
     try { await run(() => put(`${base}/${kind}/order`, { ids })); } catch { /* Shown in drawer. */ }
   };
+  const openAdd = () => beforeOpen(() => {
+    setError('');
+    setDraft({ categories, id: uuid(), name: '', category: selectedCategory, scope: 'work', note: '', initialCategory: selectedCategory });
+  });
+  const openTools = () => beforeOpen(() => { setError(''); setToolsOpen(true); });
   return <>
-    <div className="project-transaction-toolbar"><div><Button type="primary" onClick={() => beforeOpen(() => { setError(''); setDraft({ categories, id: uuid(), name: '', category: selectedCategory, scope: 'work', note: '', initialCategory: selectedCategory }); })}>添加事务</Button><span className="muted">待完成包含执行、必交资料与到货。</span></div><Button onClick={() => beforeOpen(() => { setError(''); setToolsOpen(true); })}>导入、导出与整理</Button></div>
+    {children(openAdd, openTools)}
     {deleted && <Alert className="project-transaction-alert" type="success" message={`已删除「${deleted.name}」，资料和物品仍保留。`} action={<Button disabled={busy} onClick={() => void run(() => post(`${base}/${deleted.kind}/${deleted.id}/restore`), () => setDeleted(undefined)).catch(() => {})}>撤销删除</Button>} />}
     {error && !draft && !categoryDraft && !toolsOpen && <Alert type="error" message={error} />}
     {task && actionsTarget && createPortal(<div className="project-transaction-actions"><span>当前事务：{task.name}</span><Button onClick={() => beforeOpen(() => { setError(''); setConflict(undefined); setCategoryDraft({ categories, row: { ...task.row! }, kind: task.kind as 'work' | 'step', value: selectedCategory, initialValue: selectedCategory }); })}>修改分类</Button><Button danger onClick={() => beforeOpen(() => Modal.confirm({ title: `删除事务「${task.name}」？`, content: '该事务将从办理列表移除；关联资料和物品继续保留。30 天内可撤销，恢复后会重新关联。', okText: '删除事务', cancelText: '保留', okButtonProps: { danger: true }, onOk: () => run(() => remove(`${base}/${task.kind === 'step' ? 'steps' : 'work'}/${task.row!.id}`), () => { setDeleted({ id: task.row!.id, kind: task.kind === 'step' ? 'steps' : 'work', name: task.name }); onDeleted?.(); }) }))}>删除事务</Button></div>, actionsTarget)}

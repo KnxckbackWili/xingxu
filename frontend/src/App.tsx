@@ -3,6 +3,7 @@ import {
   createBrowserRouter,
   RouterProvider,
   NavLink,
+  Link,
   Navigate,
   Route,
   Routes,
@@ -13,6 +14,7 @@ import {
   Button,
   ConfigProvider,
   Dropdown,
+  Drawer,
   Form,
   Input,
   Modal,
@@ -31,7 +33,7 @@ import {
   MoonOutlined,
   SunOutlined,
   MenuOutlined,
-  CloseOutlined,
+  ArrowLeftOutlined,
   ArrowRightOutlined,
 } from "@ant-design/icons";
 import { api, post, put } from "./api/client";
@@ -83,7 +85,9 @@ export default function App() {
       locale={zhCN}
       theme={{
         algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        components: { Button: { primaryColor: "var(--agv-on-primary)" } },
         token: {
+          colorTextPlaceholder: "var(--agv-text-secondary)",
           colorPrimary: dark ? "#8fb4ff" : "#2563eb",
           borderRadius: 10,
           fontFamily:
@@ -111,39 +115,17 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </strong>
         </div>
         <div>
-          <p className="eyebrow">为现场协作而生</p>
-          <h1>
-            把项目记清楚，
-            <br />
-            让工作有条理。
-          </h1>
-          <p>
-            事务、车辆、问题、资料和物品。
-            <br />
-            需要关心的事情，一起记录，一眼看清。
-          </p>
-          <div className="login-checklist">
-            {[
-              "每一台车，都有进度",
-              "每一项工作，都有记录",
-              "每一次修改，都有来源",
-            ].map((s) => (
-              <span key={s}>
-                <span className="tiny-check">✓</span>
-                {s}
-              </span>
-            ))}
-          </div>
+          <h1>AGV 项目工作台</h1>
+          <p>现场事务、车辆点检与交付资料</p>
         </div>
-        <small>行序 4.0 · 项目工作台</small>
       </section>
       <section className="login-panel">
         <div className="login-form">
-          <span className="eyebrow">欢迎回来</span>
           <h2>登录行序</h2>
-          <p className="muted">使用你的团队账号，继续今天的工作。</p>
+          <p className="muted">使用团队账号进入项目工作台</p>
           <Form
             layout="vertical"
+            requiredMark={false}
             onFinish={async (values) => {
               setBusy(true);
               setError("");
@@ -213,7 +195,15 @@ function Shell({
     [passwordOpen, setPasswordOpen] = useState(false);
   const [form] = Form.useForm();
   const location = useLocation();
+  const inProject = location.pathname.startsWith("/projects/");
   useEffect(() => setMenu(false), [location.pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const desktop = window.matchMedia("(min-width: 701px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMenu(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [menu]);
   useEffect(() => {
     const check = () => setOnline(navigator.onLine);
     window.addEventListener("online", check);
@@ -236,62 +226,63 @@ function Shell({
       ? [{ path: "/settings", title: "设置", icon: <SettingOutlined /> }]
       : []),
   ];
+  const brand = (
+    <NavLink to="/" className="brand" onClick={() => setMenu(false)}>
+      <span className="brand-symbol">序</span>
+      <strong>行序<span>项目工作台</span></strong>
+    </NavLink>
+  );
+  const navigation = (
+    <nav className="workspace-nav" aria-label="主导航">
+      {nav.map((n) => (
+        <NavLink
+          key={n.path}
+          to={n.path}
+          end={n.path === "/"}
+          onClick={() => setMenu(false)}
+          className={({ isActive }) =>
+            isActive || (n.path === "/" && inProject) ? "nav-item active" : "nav-item"
+          }
+        >
+          {n.icon}
+          <span>{n.title}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
   return (
     <div className="app-shell">
-      {menu && (
-        <button
-          className="menu-backdrop"
-          aria-label="关闭菜单"
-          onClick={() => setMenu(false)}
-        />
-      )}
-      <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
-        <NavLink to="/" className="brand">
-          <span className="brand-symbol">序</span>
-          <strong>
-            行序<span>项目工作台</span>
-          </strong>
-        </NavLink>
+      <aside className="sidebar">
+        {brand}
         <div className="nav-caption">工作空间</div>
-        <nav aria-label="主导航">
-          {nav.map((n) => (
-            <NavLink
-              key={n.path}
-              to={n.path}
-              end={n.path === "/"}
-              className={({ isActive }) =>
-                isActive || (n.path === "/" && location.pathname.startsWith("/projects/"))
-                  ? "nav-item active" : "nav-item"
-              }
-            >
-              {n.icon}
-              <span>{n.title}</span>
-            </NavLink>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <span className="status-dot" />
-          让项目，有序向前。<small>VERSION 4.0</small>
-        </div>
+        {navigation}
       </aside>
+      <Drawer title={brand} placement="left" width={256} open={menu}
+        onClose={() => setMenu(false)} rootClassName="workspace-drawer" aria-label="工作空间导航">
+        {navigation}
+      </Drawer>
       <div className="main-shell">
         <header className="app-header">
           <div className="header-left">
             <Button
               className="mobile-menu-button"
               type="text"
-              icon={menu ? <CloseOutlined /> : <MenuOutlined />}
-              onClick={() => setMenu(!menu)}
+              icon={<MenuOutlined />}
+              aria-expanded={menu}
+              aria-haspopup="dialog"
+              onClick={() => setMenu(true)}
               aria-label="导航菜单"
             />
-            <span className="header-product">
-              <b className="header-brand">行序</b><span>/</span>{" "}
-              {nav.find((n) =>
-                n.path === "/"
-                  ? location.pathname === "/"
-                  : location.pathname.startsWith(n.path),
-              )?.title || "项目工作区"}
-            </span>
+            {inProject ? (
+              <Link to="/" className="project-home-link" aria-label="返回项目总览">
+                <ArrowLeftOutlined aria-hidden="true" /> 项目总览
+              </Link>
+            ) : (
+              <span className="header-product">
+                <b className="header-brand">行序</b><span>/</span>{" "}
+                {nav.find((n) => n.path === "/" ? location.pathname === "/" : location.pathname.startsWith(n.path))?.title}
+              </span>
+            )}
           </div>
           <div className="header-right">
             <span className="connection-status">

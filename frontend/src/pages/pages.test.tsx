@@ -145,6 +145,20 @@ describe("主要页面", () => {
     fireEvent.click(detailsButton);
     expect(screen.queryByText("AGV-01 · 到货")).not.toBeInTheDocument();
   });
+  it("按合同号搜索时直接展示匹配的已结束项目", () => {
+    vi.mocked(useSnapshot).mockReturnValue({
+      data: { projects: [
+        { ...snapshot.project, is_closed: true },
+        { ...snapshot.project, id: "other", name: "另一项目", contract_no: "HT-2", is_closed: true },
+      ] },
+      loading: false, error: "", refresh, setData: vi.fn(),
+    } as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: /测试项目/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索项目、客户或合同号" }), { target: { value: "ht-1" } });
+    expect(screen.getByRole("link", { name: /测试项目/ })).toHaveAttribute("href", "/projects/p/plan");
+    expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
+  });
   it("车辆页显示环节并可新增车辆", async () => {
     project("vehicles");
     const input = screen.getByPlaceholderText("输入车辆编号，按回车新增一台车");

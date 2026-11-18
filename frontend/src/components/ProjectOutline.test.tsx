@@ -144,6 +144,7 @@ it('已办理但缺资料仍留在待办，参考和空表不算提交，采购�
 it('URL范围筛选与关联资料搜索作用于主清单',()=>{
  renderManaged(sample,'/projects/p1/plan?scope=project&pending=1');
  expect(screen.queryByRole('article',{name:'事务 激光标定'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'筛选与工具'}));
  fireEvent.mouseDown(screen.getByRole('combobox',{name:'事务执行范围'}));
  fireEvent.click(screen.getByText('全部执行范围',{selector:'.ant-select-item-option-content'}));
  expect(screen.getByRole('article',{name:'事务 激光标定'})).toBeVisible();
@@ -201,7 +202,7 @@ it('删除只在详情内，确认保留资料物品并能撤销',async()=>{
 });
 
 it('次级工具保留两种排序与项目事务导入导出',async()=>{
- renderManaged({...sample,work:[...sample.work,{id:'w2',name:'后续工作',stage:'实施准备'}]});fireEvent.click(screen.getByRole('button',{name:'导入、导出与整理'}));
+ renderManaged({...sample,work:[...sample.work,{id:'w2',name:'后续工作',stage:'实施准备'}]});fireEvent.click(screen.getByRole('button',{name:'筛选与工具'}));fireEvent.click(screen.getByRole('button',{name:'导入、导出与整理'}));
  expect(await screen.findByText('导入项目事务')).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'导出项目事务'}));expect(download).toHaveBeenCalledWith('/projects/p1/export.xlsx?kind=work');
  fireEvent.click(screen.getByRole('button',{name:'上移后续工作'}));await waitFor(()=>expect(put).toHaveBeenCalledWith('/projects/p1/work/order',{ids:['w2','w1']}));expect(screen.getByRole('heading',{name:'每车事务顺序'})).toBeVisible();
 });
@@ -260,6 +261,24 @@ it('修改分类可区分同名选项，保留选中原路径且stage保持显�
  expect(screen.getByText('1 检查',{selector:'.ant-select-item-option-content'})).toBeInTheDocument();
  fireEvent.click(screen.getByText('2 检查',{selector:'.ant-select-item-option-content'}));fireEvent.click(screen.getByRole('button',{name:'保存分类'}));
  await waitFor(()=>expect(patch).toHaveBeenCalledWith('/projects/p1/work/a',{chapter:{from:'1 检查',to:'2 检查'},stage:{from:'检查',to:'检查'}}));
+});
+
+it('定位同名分类时焦点到对应标题，保留其他分类的快速新增草稿', () => {
+  renderManaged(duplicateCategories);
+  const first = screen.getByRole('region', {name:'分类 1 检查'});
+  const second = screen.getByRole('region', {name:'分类 2 检查'});
+  const input = within(first).getByPlaceholderText('添加「检查」事务，回车保存');
+  fireEvent.change(input, {target:{value:'待补充'}});
+  fireEvent.click(screen.getByRole('button',{name:'筛选与工具'}));
+  const jump = screen.getByRole('combobox', {name:'定位分类'});
+  const target = within(jump).getByRole('option', {name:'2 检查'}) as HTMLOptionElement;
+  fireEvent.change(jump, {target:{value:target.value}});
+  expect(within(second).getByRole('heading')).toHaveFocus();
+  expect(input).toHaveValue('待补充');
+  fireEvent.change(input, {target:{value:''}});
+  fireEvent.change(screen.getByRole('textbox', {name:'查找项目事务'}), {target:{value:'第二项'}});
+  expect(screen.queryByRole('combobox', {name:'定位分类'})).not.toBeInTheDocument();
+  expect(within(second).getByRole('article', {name:'事务 第二项'})).toBeVisible();
 });
 
 it('完整新增同名分类需明确选择，写原路径而非生成第三组',async()=>{

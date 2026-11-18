@@ -60,7 +60,7 @@ it('普通成员可以删除项目，确认前不发送删除请求，成功后�
     { path: '/', element: <div>返回了项目总览</div> },
   ], { initialEntries: ['/projects/p1/plan'] });
   render(<ConfigProvider theme={{token:{motion:false}}}><RouterProvider router={router} /></ConfigProvider>);
-  fireEvent.mouseEnter(screen.getByRole('button', { name: '项目更多操作' }));
+  fireEvent.click(screen.getByRole('button', { name: '项目更多操作' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除项目' }));
   expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({title:'删除整个项目？',content:expect.stringContaining('项目总览 → 回收站'),okText:'删除项目'}));
   expect(remove).not.toHaveBeenCalled();

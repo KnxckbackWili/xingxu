@@ -16,7 +16,13 @@ import {
   message,
 } from "antd";
 import {
-  ArrowLeftOutlined,
+  AppstoreOutlined,
+  CarOutlined,
+  FileTextOutlined,
+  InboxOutlined,
+  ProfileOutlined,
+  SwapOutlined,
+  ExclamationCircleOutlined,
   HistoryOutlined,
   MoreOutlined,
   DownOutlined,
@@ -47,7 +53,6 @@ import {
   FileArea,
   ImportExcel,
   Loading,
-  PageTitle,
   Toolbar,
 } from "../components/Shared";
 import Person from "../components/Person";
@@ -55,6 +60,15 @@ import RequirementDetails from "../components/RequirementDetails";
 import SiteItems from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
+const projectSections = [
+  { key: "plan", label: "事务", Icon: ProfileOutlined },
+  { key: "visits", label: "进退场", Icon: SwapOutlined },
+  { key: "vehicles", label: labels.vehicles, Icon: CarOutlined },
+  { key: "issues", label: labels.issues, Icon: ExclamationCircleOutlined },
+  { key: "documents", label: labels.documents, Icon: FileTextOutlined },
+  { key: "items", label: labels.items, Icon: InboxOutlined },
+] as const;
+
 export default function ProjectPage({ user }: { user: User }) {
   const { id = "", tab = "plan" } = useParams();
   const kind = tab === "work" ? "plan" : tab === "plan" || tab === "visits" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
@@ -185,103 +199,111 @@ export default function ProjectPage({ user }: { user: User }) {
   const activeIssue = issue && d.issues.find((v) => v.id === issue.id);
   return (
     <>
-      <div className="project-page-heading">
-      <Link className="back-link" to="/">
-        <ArrowLeftOutlined />
-        返回项目总览
-      </Link>
-      <PageTitle
-        eyebrow={project.contract_no || "项目工作区"}
-        title={project.name}
-        description={`${project.customer || "客户待填写"} · ${d.vehicles.length} 台车辆`}
-        actions={
-          <>
-            <Button
-              icon={<HistoryOutlined />}
-              onClick={() => navigate(`/history?project_id=${id}`)}
-            >
-              操作记录
-            </Button>
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: "status",
-                    label: project.is_closed ? "设为进行中" : "结束项目",
-                  },
-                  { key: "edit", label: "编辑项目信息" },
-                  { key: "export", label: "导出整个项目" },
-                  { key: "delete", label: "删除项目", danger: true },
-                ],
-                onClick: ({ key }) => {
-                  if (key === "export") download(`${base}/export.xlsx`);
-                  if (key === "status")
-                    void patch(base, {
-                      is_closed: {
-                        from: project.is_closed,
-                        to: !project.is_closed,
-                      },
-                    })
-                      .then(() => refresh(true))
-                      .catch((e) => message.error(e.message));
-                  if (key === "edit") {
-                    Modal.info({
-                      title: "项目信息",
-                      width: 520,
-                      content: (
-                        <div className="project-edit-fields">
-                          {["name", "customer", "contract_no", "note"].map(
-                            (k) => (
-                              <div key={k}>
-                                <label>
-                                  {
-                                    (
-                                      {
-                                        name: "项目名称",
-                                        customer: "客户",
-                                        contract_no: "合同号",
-                                        note: "备注",
-                                      } as any
-                                    )[k]
-                                  }
-                                </label>
-                                <EditableCell
-                                  label={k}
-                                  value={project[k]}
-                                  onSave={async (from, to) => {
-                                    await patch(base, { [k]: { from, to } });
-                                    await refresh(true);
-                                  }}
-                                />
-                              </div>
-                            ),
-                          )}
-                        </div>
-                      ),
-                      okText: "完成",
-                    });
-                  }
-                  if (key === "delete")
-                    Modal.confirm({
-                      title: "删除整个项目？",
-                      content: "项目会移入回收站，30 天内可从「项目总览 → 回收站」恢复。",
-                      okText: "删除项目",
-                      okButtonProps: { danger: true },
-                      cancelText: "取消",
-                      onOk: async () => {
-                        await remove(base);
-                        navigate("/");
-                      },
-                    });
+      <header className="project-page-heading">
+        <div className="project-identity">
+          <div className="project-title-line">
+            <h1>{project.name}</h1>
+          </div>
+          <div className="project-metadata">
+            <span className={`project-state${project.is_closed ? " ended" : ""}`}>
+              {project.is_closed ? "已结束" : "进行中"}
+            </span>
+            {project.customer && <span><AppstoreOutlined aria-hidden="true" />{project.customer}</span>}
+            {project.contract_no && <span><FileTextOutlined aria-hidden="true" />合同号 {project.contract_no}</span>}
+            <span><CarOutlined aria-hidden="true" />{d.vehicles.length} 台车辆</span>
+          </div>
+        </div>
+        <div className="project-heading-actions">
+          <Button
+            aria-label="操作记录"
+            title="操作记录"
+            className="project-history-button"
+            icon={<HistoryOutlined />}
+            onClick={() => navigate(`/history?project_id=${id}`)}
+          >
+            <span className="project-history-label">操作记录</span>
+          </Button>
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                { key: "history", className: "project-mobile-history", label: "操作记录", icon: <HistoryOutlined /> },
+                {
+                  key: "status",
+                  label: project.is_closed ? "设为进行中" : "结束项目",
                 },
-              }}
-            >
-              <Button aria-label="项目更多操作" icon={<MoreOutlined />} />
-            </Dropdown>
-          </>
-        }
-      />
-      </div>
+                { key: "edit", label: "编辑项目信息" },
+                { key: "export", label: "导出整个项目" },
+                { key: "delete", label: "删除项目", danger: true },
+              ],
+              onClick: ({ key }) => {
+                if (key === "history") navigate(`/history?project_id=${id}`);
+                if (key === "export") download(`${base}/export.xlsx`);
+                if (key === "status")
+                  void patch(base, {
+                    is_closed: {
+                      from: project.is_closed,
+                      to: !project.is_closed,
+                    },
+                  })
+                    .then(() => refresh(true))
+                    .catch((e) => message.error(e.message));
+                if (key === "edit") {
+                  Modal.info({
+                    title: "项目信息",
+                    width: 520,
+                    content: (
+                      <div className="project-edit-fields">
+                        {["name", "customer", "contract_no", "note"].map(
+                          (k) => (
+                            <div key={k}>
+                              <label>
+                                {
+                                  (
+                                    {
+                                      name: "项目名称",
+                                      customer: "客户",
+                                      contract_no: "合同号",
+                                      note: "备注",
+                                    } as any
+                                  )[k]
+                                }
+                              </label>
+                              <EditableCell
+                                label={k}
+                                value={project[k]}
+                                onSave={async (from, to) => {
+                                  await patch(base, { [k]: { from, to } });
+                                  await refresh(true);
+                                }}
+                              />
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    ),
+                    okText: "完成",
+                  });
+                }
+                if (key === "delete")
+                  Modal.confirm({
+                    title: "删除整个项目？",
+                    content: "项目会移入回收站，30 天内可从「项目总览 → 回收站」恢复。",
+                    okText: "删除项目",
+                    okButtonProps: { danger: true },
+                    cancelText: "取消",
+                    onOk: async () => {
+                      await remove(base);
+                      navigate("/");
+                    },
+                  });
+              },
+            }}
+          >
+            <Button aria-label="项目更多操作" title="项目更多操作" icon={<MoreOutlined />} />
+          </Dropdown>
+        </div>
+      </header>
       {project.is_closed && (
         <Alert
           message="这个项目已结束，不再计入首页缺口。记录仍可查看和编辑。"
@@ -291,20 +313,18 @@ export default function ProjectPage({ user }: { user: User }) {
       )}
       {error && <Alert type="warning" message={error} />}
       <section className="surface project-surface">
-        <nav className="project-tabs" aria-label="项目内容">
-          <Link className={kind === "plan" ? "active" : ""} aria-current={kind === "plan" ? "page" : undefined} to={`/projects/${id}/plan`}>事务</Link>
-          <Link className={kind === "visits" ? "active" : ""} aria-current={kind === "visits" ? "page" : undefined} to={`/projects/${id}/visits`}>进退场<span>{d.site_visits?.length || 0}</span></Link>
-          {kinds.filter(k => k !== "work").map((k) => (
-            <Link
-              key={k}
-              className={kind === k ? "active" : ""}
-              aria-current={kind === k ? "page" : undefined}
-              to={`/projects/${id}/${k}${only ? "?pending=1" : ""}`}
-            >
-              {labels[k]}
-              <span>{d[k].length}</span>
-            </Link>
-          ))}
+        <nav className="project-sections" aria-label="项目内容">
+          {projectSections.map(({ key, label, Icon }) => {
+            const count = key === "plan" ? 0 : key === "visits" ? d.site_visits?.length : d[key].length;
+            const query = only && key !== "plan" && key !== "visits" ? "?pending=1" : "";
+            return (
+              <Link key={key} aria-current={kind === key ? "page" : undefined} to={`${base}/${key}${query}`}>
+                <Icon aria-hidden="true" />
+                <span>{label}</span>
+                {!!count && <small>{count}</small>}
+              </Link>
+            );
+          })}
         </nav>
         {kind !== "plan" && kind !== "visits" && <Toolbar
           only={only}
