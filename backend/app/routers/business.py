@@ -84,7 +84,8 @@ def _not_modified(request, etag, rev=None):
 def overview(request: Request, response: Response, db: Session = Depends(get_db), user=Depends(get_current_user)):
     # Include IDs and tombstones: deleting/restoring a project must never reuse an old ETag.
     projects = db.query(Project).order_by(Project.created_at.desc(), Project.id).all()
-    revision = sha256('|'.join(f'{p.id}:{p.rev}:{p.deleted_at}' for p in projects).encode()).hexdigest()[:24]
+    revisions = '|'.join(f'{p.id}:{p.rev}:{p.deleted_at}' for p in projects)
+    revision = sha256(f'overview-v2|{revisions}'.encode()).hexdigest()[:24]
     etag = f'"overview-{revision}"'
     if _not_modified(request, etag, revision):
         return Response(status_code=304, headers={'ETag': etag})

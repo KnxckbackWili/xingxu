@@ -1,15 +1,16 @@
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfigProvider, Modal } from 'antd';
 import ProjectPage from './Project';
 import Home from './Home';
 import type { Snapshot } from '../api/types';
-import { api, post, remove } from '../api/client';
+import { api, patch, post, remove } from '../api/client';
 
 const mockSnapshot = vi.hoisted(() => vi.fn());
 vi.mock('../sync/useSnapshot', () => ({ useSnapshot: mockSnapshot }));
-vi.mock('../api/client', async original => ({ ...await original<typeof import('../api/client')>(), api: vi.fn(), post: vi.fn(), remove: vi.fn() }));
+vi.mock('../api/client', async original => ({ ...await original<typeof import('../api/client')>(), api: vi.fn(), patch: vi.fn(), post: vi.fn(), remove: vi.fn() }));
 vi.mock('../components/ProjectOutline', () => ({ default: () => <div>事务办理区域</div> }));
 
 const sample: Snapshot = {
@@ -25,6 +26,49 @@ beforeEach(() => {
   vi.mocked(remove).mockReset().mockResolvedValue({});
 });
 afterEach(() => vi.restoreAllMocks());
+
+it('已有项目备注跨页签可见，保存后页头与编辑窗口显示同一份备注', async () => {
+  const existing = "首批到场\n核对外观记录";
+  let saved = existing;
+  mockSnapshot.mockImplementation(function useTestSnapshot() {
+    const [note, setNote] = useState(existing);
+    return { data: {...sample, project: {...sample.project, note}}, loading: false, error: '',
+      refresh: async () => setNote(saved) };
+  });
+  vi.mocked(patch).mockImplementation(async (_path, changes) => { saved = changes.note.to; return {}; });
+  const router = createMemoryRouter([{ path: '/projects/:id/:tab?', element: <ProjectPage user={{ id: 'u', username: 'user', display_name: '成员', role: 'employee' }} /> }], {
+    initialEntries: ['/projects/p1/plan'],
+  });
+  render(<ConfigProvider theme={{token:{motion:false}}}><RouterProvider router={router}/></ConfigProvider>);
+  const header = within(screen.getByRole('banner'));
+  expect(header.getByText('首批到场 核对外观记录').textContent).toBe(existing);
+  fireEvent.click(screen.getByRole('link', {name: '资料'}));
+  expect(header.getByText('项目备注')).toBeVisible();
+  fireEvent.click(header.getByRole('button', {name: '项目更多操作'}));
+  fireEvent.click(await screen.findByText('编辑项目信息'));
+  const dialog = within(await screen.findByRole('dialog', {name: '项目信息'}));
+  fireEvent.click(dialog.getByRole('button', {name: '编辑项目备注'}));
+  const input = dialog.getByRole('textbox', {name: '项目备注'});
+  expect(input).toHaveValue(existing);
+  const edited = existing.replace('核对', '已核对');
+  fireEvent.change(input, {target:{value:edited}});
+  fireEvent.keyDown(input, {key:'Enter', isComposing:true});
+  expect(fireEvent.keyDown(input, {key:'Enter', shiftKey:true})).toBe(true);
+  expect(patch).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, {key:'Enter'});
+  expect((await header.findByText('首批到场 已核对外观记录')).textContent).toBe(edited);
+  expect(dialog.getByRole('button', {name: '编辑项目备注'}).textContent).toBe(edited);
+  expect(patch).toHaveBeenCalledWith('/projects/p1', {note:{from:existing, to:edited}});
+  fireEvent.click(dialog.getByRole('button', {name: '编辑项目备注'}));
+  fireEvent.change(dialog.getByRole('textbox', {name:'项目备注'}), {target:{value:'草稿'}});
+  fireEvent.keyDown(dialog.getByRole('textbox', {name:'项目备注'}), {key:'Escape'});
+  expect(dialog.getByRole('button', {name:'编辑项目备注'}).textContent).toBe(edited);
+  expect(patch).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog.getByRole('button', {name: '编辑项目备注'}));
+  fireEvent.change(dialog.getByRole('textbox', {name:'项目备注'}), {target:{value:''}});
+  fireEvent.blur(dialog.getByRole('textbox', {name:'项目备注'}));
+  await waitFor(() => expect(header.queryByText('项目备注')).not.toBeInTheDocument());
+});
 
 it('旧工作书签保留查询条件转入事务，并且项目只有一个事务入口', async () => {
   mockSnapshot.mockReturnValue({ data: sample, loading: false, error: '', refresh: vi.fn(), setData: vi.fn() });

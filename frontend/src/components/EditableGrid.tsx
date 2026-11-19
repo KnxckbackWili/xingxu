@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Input, Modal, Select, Tooltip } from "antd";
 import {
   DeleteOutlined,
@@ -30,7 +30,7 @@ export function EditableCell({
   onSave: (from: any, to: any) => Promise<any>;
   label: string;
   placeholder?: string;
-  type?: Column["type"];
+  type?: Column["type"] | "textarea";
   options?: Column["options"];
 }) {
   const [editing, setEditing] = useState(false),
@@ -125,6 +125,26 @@ export function EditableCell({
     const id = setTimeout(() => setStatus("idle"), 2000);
     return () => clearTimeout(id);
   }, [status]);
+  const inputProps = {
+    autoFocus: true,
+    "aria-label": label,
+    value: draft,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value),
+    onBlur: () => void save(),
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (event.key === "Enter" && !(type === "textarea" && event.shiftKey)) {
+        event.preventDefault();
+        void save();
+      }
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        canceled.current = true;
+        setEditing(false);
+        setStatus("idle");
+      }
+    },
+  };
   return (
     <div className={`edit-cell ${editing ? "editing" : ""} ${status}`}>
       {editing ? (
@@ -146,23 +166,10 @@ export function EditableCell({
                 }
               }}
             />
+          ) : type === "textarea" ? (
+            <Input.TextArea {...inputProps} autoSize={{minRows: 2, maxRows: 8}} title="Enter 保存，Shift + Enter 换行" />
           ) : (
-            <Input
-              autoFocus
-              aria-label={label}
-              type={type === "number" ? "number" : "text"}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => void save()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void save();
-                if (e.key === "Escape") {
-                  canceled.current = true;
-                  setEditing(false);
-                  setStatus("idle");
-                }
-              }}
-            />
+            <Input {...inputProps} type={type === "number" ? "number" : "text"} />
           )}{" "}
           {status === "error" && (
             <Button

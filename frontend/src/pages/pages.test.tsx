@@ -149,7 +149,7 @@ describe("主要页面", () => {
   it("按合同号搜索时直接展示匹配的已结束项目", () => {
     vi.mocked(useSnapshot).mockReturnValue({
       data: { projects: [
-        { ...snapshot.project, is_closed: true },
+        { ...snapshot.project, is_closed: true, note: "验收单已经交付。", latest_visit: {id: "historic", sequence: 1, status: "departed", required_pending: 0} },
         { ...snapshot.project, id: "other", name: "另一项目", contract_no: "HT-2", is_closed: true },
       ] },
       loading: false, error: "", refresh, setData: vi.fn(),
@@ -158,7 +158,39 @@ describe("主要页面", () => {
     expect(screen.queryByRole("link", { name: /测试项目/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "搜索项目、客户或合同号" }), { target: { value: "ht-1" } });
     expect(screen.getByRole("link", { name: /测试项目/ })).toHaveAttribute("href", "/projects/p/plan");
+    expect(screen.getByText("验收单已经交付。")).toBeVisible();
+    expect(screen.getByRole("link", {name: /末次登记 · 首次进场 · 已撤场/})).toHaveAttribute("href", "/projects/p/vehicles?visit=historic");
     expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
+  });
+  it("总览同时显示现场批次、项目办理进度和最新项目备注", () => {
+    const note = "现场正在调整货架。".repeat(12) + "\n下次进场由甲方通知。";
+    const p = {
+      ...snapshot.project, note,
+      latest_visit: {id: "visit2", sequence: 2, status: "preparing_departure", required_pending: 3},
+      gaps: { vehicles: 1, work: 2, issues: 0, documents: 0, items: 0 }, totals: {vehicles: 2, vehicle_steps: 3, work: 8},
+    };
+    vi.mocked(useSnapshot).mockReturnValue({data: {projects: [p]}, refresh} as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const row = within(screen.getByRole("article", {name: p.name}));
+    expect(row.getByRole("link", {name: /第 2 次进场 · 撤场准备中/})).toHaveAttribute("href", "/projects/p/vehicles?visit=visit2");
+    expect(row.getByText(/撤场必做待确认/)).toHaveTextContent("撤场必做待确认 3 项");
+    expect(row.getByText(/项目事务已办/)).toHaveTextContent("项目事务已办 6 / 8 项");
+    expect(row.getByText(/车辆环节办齐/)).toHaveTextContent("车辆环节办齐 1 / 2 台");
+    expect(row.queryByText(/下次进场由甲方通知/)).not.toBeInTheDocument();
+    fireEvent.click(row.getByRole("button", {name: "展开备注"}));
+    expect(row.getByText(/下次进场由甲方通知/)).toBeVisible();
+  });
+
+  it("尚未登记进场且没有车辆环节时，只显示实际台数", () => {
+    vi.mocked(useSnapshot).mockReturnValue({data:{projects:[{
+      ...snapshot.project, totals: {vehicles: 4, vehicle_steps: 0}, gaps: {}, latest_visit: null,
+    }]}, refresh} as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const row = screen.getByRole("article", {name: snapshot.project.name});
+    expect(row).toHaveTextContent("未登记进场");
+    expect(row).toHaveTextContent("车辆 4 台");
+    expect(row).not.toHaveTextContent("车辆环节办齐");
+    expect(row).not.toHaveTextContent("项目备注");
   });
   it("车辆页显示环节并可新增车辆", async () => {
     project("vehicles");

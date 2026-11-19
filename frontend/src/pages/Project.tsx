@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -63,6 +63,7 @@ import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
+const projectFields = { name: "项目名称", customer: "客户", contract_no: "合同号", note: "项目备注" };
 const projectSections = [
   { key: "plan", label: "事务", Icon: ProfileOutlined },
   { key: "vehicles", label: labels.vehicles, Icon: CarOutlined },
@@ -86,6 +87,9 @@ export default function ProjectPage({ user }: { user: User }) {
     [types, setTypes] = useState<Row[]>([]),
     [manageSteps, setManageSteps] = useState(false);
   const [vehicleTools, setVehicleTools] = useState(false);
+  const [editingProject, setEditingProject] = useState(false);
+  const projectEditor = useRef<HTMLDivElement>(null);
+  const projectEdits = useRef(new Set<Promise<void>>());
   const navigate = useNavigate();
   useEffect(() => {
     if (tab === "visits") {
@@ -104,6 +108,7 @@ export default function ProjectPage({ user }: { user: User }) {
   }, []);
   useEffect(() => {
     setVehicle(undefined);
+    setEditingProject(false);
     setVehicleSearch("");
     setVehicleTools(false);
     setIssue(undefined);
@@ -114,6 +119,20 @@ export default function ProjectPage({ user }: { user: User }) {
     d.users?.find((u) => u.id === value)?.display_name || "同事";
   const project = d.project;
   const base = `/projects/${id}`;
+  const saveProjectField = async (field: string, from: string, to: string) => {
+    const request = patch(base, { [field]: { from, to } }).then(() => refresh(true));
+    projectEdits.current.add(request);
+    try { await request; }
+    finally { projectEdits.current.delete(request); }
+  };
+  const closeProjectEditor = async () => {
+    if (document.activeElement instanceof HTMLElement && projectEditor.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+    try { await Promise.all(projectEdits.current); }
+    catch { return; } // EditableCell keeps the failed draft and displays the error.
+    if (!projectEditor.current?.querySelector(".edit-cell.editing.error")) setEditingProject(false);
+  };
   const save = async (k: string, row: Row, key: string, from: any, to: any) => {
     if (key === "vehicle_id" && to === "") to = null;
     await patch(`${base}/${k}/${row.id}`, { [key]: { from, to } });
@@ -224,6 +243,9 @@ export default function ProjectPage({ user }: { user: User }) {
             {project.contract_no && <span><FileTextOutlined aria-hidden="true" />合同号 {project.contract_no}</span>}
             <span><CarOutlined aria-hidden="true" />{d.vehicles.length} 台车辆</span>
           </div>
+          {project.note?.trim() && <div className="project-header-note">
+            <span>项目备注</span><p>{project.note}</p>
+          </div>}
         </div>
         <div className="project-heading-actions">
           <Button
@@ -260,43 +282,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   })
                     .then(() => refresh(true))
                     .catch((e) => message.error(e.message));
-                if (key === "edit") {
-                  Modal.info({
-                    title: "项目信息",
-                    width: 520,
-                    content: (
-                      <div className="project-edit-fields">
-                        {["name", "customer", "contract_no", "note"].map(
-                          (k) => (
-                            <div key={k}>
-                              <label>
-                                {
-                                  (
-                                    {
-                                      name: "项目名称",
-                                      customer: "客户",
-                                      contract_no: "合同号",
-                                      note: "备注",
-                                    } as any
-                                  )[k]
-                                }
-                              </label>
-                              <EditableCell
-                                label={k}
-                                value={project[k]}
-                                onSave={async (from, to) => {
-                                  await patch(base, { [k]: { from, to } });
-                                  await refresh(true);
-                                }}
-                              />
-                            </div>
-                          ),
-                        )}
-                      </div>
-                    ),
-                    okText: "完成",
-                  });
-                }
+                if (key === "edit") setEditingProject(true);
                 if (key === "delete")
                   Modal.confirm({
                     title: "删除整个项目？",
@@ -540,6 +526,16 @@ export default function ProjectPage({ user }: { user: User }) {
         <span className="sync-dot" />
         自动保存 · 同步团队的修改
       </div>
+      <Modal title="项目信息" open={editingProject} onCancel={closeProjectEditor} width={520} destroyOnClose
+        footer={<Button type="primary" onClick={closeProjectEditor}>完成</Button>}>
+        <div className="project-edit-fields" ref={projectEditor}>
+          {Object.entries(projectFields).map(([field, label]) => <div key={field}>
+            <label>{label}</label>
+            <EditableCell label={label} type={field === "note" ? "textarea" : "text"} value={project[field]}
+              onSave={(from, to) => saveProjectField(field, from, to)} />
+          </div>)}
+        </div>
+      </Modal>
       <Drawer
         title="逐车事务"
         open={manageSteps}

@@ -1,5 +1,17 @@
 """The five explicit missing-work rules shared by overview and snapshots."""
 
+def latest_visit_summary(snapshot):
+    visit = max(snapshot['site_visits'], key=lambda row: row['sequence'], default=None)
+    if not visit:
+        return None
+    phase = {'on_site': 'entry', 'preparing_departure': 'departure'}.get(visit['status'])
+    pending = sum(1 for task in snapshot['visit_tasks']
+                  if task['visit_id'] == visit['id'] and task['phase'] == phase
+                  and task['required'] and not task['done'])
+    return {'id': visit['id'], 'sequence': visit['sequence'], 'status': visit['status'],
+            'required_pending': pending}
+
+
 def calculate_gaps(snapshot):
     marks = {(mark['vehicle_id'], mark['step_id']) for mark in snapshot['marks']}
     details = {key: [] for key in ('vehicles', 'work', 'issues', 'documents', 'items')}
@@ -20,5 +32,7 @@ def calculate_gaps(snapshot):
     for row in snapshot['items']:
         if not row['arrived']:
             details['items'].append({'id': row['id'], 'label': row['name']})
-    return {'gaps': {key: len(rows) for key, rows in details.items()},
-            'totals': {key: len(snapshot[key]) for key in details}, 'details': details}
+    totals = {key: len(snapshot[key]) for key in details}
+    totals['vehicle_steps'] = len(snapshot['steps'])
+    return {'gaps': {key: len(rows) for key, rows in details.items()}, 'totals': totals,
+            'details': details, 'latest_visit': latest_visit_summary(snapshot)}

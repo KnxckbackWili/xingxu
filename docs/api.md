@@ -6,7 +6,7 @@
 |---|---|
 |`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`|用户名密码登录、续期、退出，无二次验证|
 |`GET /auth/me`、`PUT /auth/password`|当前账号与修改自己的密码|
-|`GET /overview`|全部项目的五类缺口和明细，支持ETag/304|
+|`GET /overview`|项目备注、五类缺口和明细、逐车环节数及最近批次的现场状态，支持 ETag/304|
 |`POST /projects`|名称、合同号、客户、可选模板和初始台数；optional_row_ids 可选择可选事务|
 |`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和已登录成员软删除|
 |`POST /projects/{id}/restore`|已登录成员恢复30天内的项目|

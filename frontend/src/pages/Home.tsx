@@ -158,9 +158,44 @@ function pendingUrl(projectId: string, kind: Kind) {
     : `/projects/${projectId}/${kind}?pending=1`;
 }
 
+const visitStatusLabel = {
+  on_site: "在场",
+  preparing_departure: "撤场准备中",
+  departed: "已撤场",
+};
+
+function ProjectContext({ project }: { project: OverviewProject }) {
+  const [showNote, setShowNote] = useState(false);
+  const visit = project.latest_visit;
+  const totalWork = project.totals?.work || 0;
+  const totalVehicles = project.totals?.vehicles || 0;
+  const note = project.note?.trim() || "";
+  const compact = note.replace(/\s+/g, " ");
+  const beginning = Array.from(compact).slice(0, 68).join("");
+  const excerpt = beginning === compact ? compact : beginning + "…";
+  const longNote = beginning !== compact || note.split("\n").length > 3;
+  const noteId = `overview-note-${project.id}`;
+  return <div className="overview-context">
+    {visit ? <Link className={`overview-visit visit-${visit.status}`} to={`/projects/${project.id}/vehicles?visit=${encodeURIComponent(visit.id)}`}>
+      {project.is_closed && "末次登记 · "}{visit.sequence === 1 ? "首次进场" : `第 ${visit.sequence} 次进场`} · {visitStatusLabel[visit.status]}<ArrowRightOutlined />
+    </Link> : visit === null && <span className="overview-visit">未登记进场</span>}
+    {!project.is_closed && visit && visit.status !== "departed" && visit.required_pending > 0 && <span>
+      {visit.status === "preparing_departure" ? "撤场" : "进场"}必做待确认 <b>{visit.required_pending}</b> 项
+    </span>}
+    {totalWork > 0 && <span>项目事务已办 <b>{totalWork - (project.gaps?.work || 0)} / {totalWork}</b> 项</span>}
+    {totalVehicles > 0 && (project.totals.vehicle_steps > 0
+      ? <span>车辆环节办齐 <b>{totalVehicles - (project.gaps?.vehicles || 0)} / {totalVehicles}</b> 台</span>
+      : <span>车辆 <b>{totalVehicles}</b> 台</span>)}
+    {note && <div className="overview-project-note"><strong>项目备注</strong>{" "}
+      <span id={noteId}>{showNote || !longNote ? note : excerpt}</span>
+      {longNote && <button type="button" aria-expanded={showNote} aria-controls={noteId}
+        onClick={() => setShowNote(open => !open)}>{showNote ? "收起备注" : "展开备注"}</button>}
+    </div>}
+  </div>;
+}
+
 function ProjectSummary({ project }: { project: OverviewProject }) {
   const [expanded, setExpanded] = useState(false);
-  const totalVehicles = project.totals?.vehicles || 0;
   const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
   const detailId = `project-details-${project.id}`;
   return (
@@ -173,9 +208,9 @@ function ProjectSummary({ project }: { project: OverviewProject }) {
             {(project.customer || project.contract_no) && (
               <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
             )}
-            {totalVehicles > 0 && <small>车辆已完成 {totalVehicles - (project.gaps?.vehicles || 0)} / {totalVehicles} 台</small>}
           </span>
         </Link>
+        <ProjectContext project={project} />
         <div className="overview-metrics">
           {kinds.map(kind => {
             const count = project.gaps?.[kind] || 0;
@@ -208,7 +243,7 @@ function ProjectSummary({ project }: { project: OverviewProject }) {
         </button>
       </div>
       {expanded && <div className="overview-details" id={detailId}>
-        {pendingKinds.length === 0 && <p><CheckOutlined /> 当前项目无待办</p>}
+        {pendingKinds.length === 0 && <p><CheckOutlined /> 暂无台账待办</p>}
         {pendingKinds.map(kind => (
           <section key={kind}>
             <h3>{labels[kind]} <span>{project.gaps[kind]}</span></h3>
@@ -303,14 +338,17 @@ export default function Home() {
               key: "closed",
               label: `已结束 · ${closed.length} 个项目`,
               children: (
-                <div className="closed-list">
+                <div className="overview-closed-list">
                   {closed.map((p) => (
-                    <Link key={p.id} to={`/projects/${p.id}/plan`}>
-                      <FolderOpenOutlined />
-                      <span>{p.name}</span>
-                      <Tag>已结束</Tag>
-                      <ArrowRightOutlined />
-                    </Link>
+                    <article key={p.id} className="overview-closed-project" aria-label={p.name}>
+                      <Link className="overview-closed-title" to={`/projects/${p.id}/plan`}>
+                        <FolderOpenOutlined />
+                        <span>{p.name}</span>
+                        <Tag>已结束</Tag>
+                        <ArrowRightOutlined />
+                      </Link>
+                      <ProjectContext project={p} />
+                    </article>
                   ))}
                 </div>
               ),

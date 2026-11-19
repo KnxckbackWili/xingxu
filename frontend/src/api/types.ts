@@ -143,6 +143,7 @@ export type VisitCheck = Row & {
   note: string;
 };
 export type OverviewProject = Project & {
+  latest_visit?: (Pick<SiteVisit, "id" | "sequence" | "status"> & { required_pending: number }) | null;
   gaps: Record<Kind, number>;
   totals: Record<string, number>;
   details: Record<Kind, { id: string; label: string }[]>;

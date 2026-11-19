@@ -93,15 +93,22 @@ def complete_departure(client, pid, vid):
 
 def test_three_visits_have_independent_results_and_backup_files(client):
     pid, vehicles = project(client)
+    def latest():
+        return next(p for p in successful(client.get('/api/overview'))['projects'] if p['id'] == pid)['latest_visit']
+
+    assert latest() is None
     first = create_visit(client, pid, vehicles)
+    assert latest() == {'id': first['id'], 'sequence': 1, 'status': 'on_site', 'required_pending': 2}
     assert first['sequence'] == 1 and first['status'] == 'on_site'
     entry = tasks(client, pid, first['id'], 'entry')
     assert len([t for t in entry if t['kind'] == 'inspection']) == 1
     assert len(checks(client, pid, next(t['id'] for t in entry if t['kind'] == 'inspection'))) >= 6
     successful(prepare(client, pid, first['id']))
+    assert latest() == {'id': first['id'], 'sequence': 1, 'status': 'preparing_departure', 'required_pending': 5}
     backups = [t for t in tasks(client, pid, first['id'], 'departure') if t['kind'] == 'backup']
     assert len(backups) == 3  # One vehicle plus project dispatch and map files.
     complete_departure(client, pid, first['id'])
+    assert latest() == {'id': first['id'], 'sequence': 1, 'status': 'departed', 'required_pending': 0}
     original = snapshot(client, pid)
     old_task_ids = {t['id'] for t in original['visit_tasks']}
     old_checks = original['visit_checks']
@@ -116,6 +123,7 @@ def test_three_visits_have_independent_results_and_backup_files(client):
     complete_departure(client, pid, second['id'])
     third = create_visit(client, pid, vehicles, entered_on='2026-11-05')
     assert third['sequence'] == 3
+    assert latest() == {'id': third['id'], 'sequence': 3, 'status': 'on_site', 'required_pending': 2}
     for file in old_files:
         assert client.get('/api/files/' + file['id']).status_code == 200
 
