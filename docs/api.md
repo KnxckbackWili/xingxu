@@ -14,6 +14,7 @@
 |`PATCH/DELETE /projects/{id}/{kind}/{rid}`|按原值修改或软删除|
 |`POST …/{rid}/restore`、`PUT …/{kind}/order`|30天内恢复、按UUID列表排序|
 |`PUT /projects/{id}/vehicles/{vid}/steps/{sid}`|`{done: true/false}`设定环节|
+|`PUT /projects/{id}/vehicles/batch-model`|统一设置选中车辆的车型，请求传入 `model` 和 `vehicles: [{id, from}]`，返回实际变更的台数 `affected` 及项目修订号 `rev`|
 |`PUT /projects/{id}/steps/{sid}/all`|整列设定环节|
 |`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板、分类与事务|
 |`POST /templates/{id}/copy`、`…/rows`|复制模板、编辑模板行|

@@ -61,6 +61,7 @@ import SiteItems from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
+import VehicleBatchModel from "../components/VehicleBatchModel";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
 const projectFields = { name: "项目名称", customer: "客户", contract_no: "合同号", note: "项目备注" };
@@ -345,6 +346,8 @@ export default function ProjectPage({ user }: { user: User }) {
                   if (only) next.delete("pending"); else next.set("pending", "1");
                   return next;
                 })}>只看待办</Button>
+              <VehicleBatchModel key={id} projectId={id} rows={vehicleRows} vehicles={d.vehicles}
+                types={types} onRefresh={() => refresh(true)} />
               <Button type="text" aria-expanded={vehicleTools} aria-controls="vehicle-tools"
                 onClick={() => setVehicleTools(open => !open)}>车辆工具 <DownOutlined /></Button>
             </div>

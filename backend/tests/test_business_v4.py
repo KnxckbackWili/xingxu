@@ -116,6 +116,57 @@ def test_marks_column_idempotence_and_scope(client):
     assert client.put(f"/api/projects/{other}/vehicles/{vehicle['id']}/steps/{step['id']}", json={'done': True}).status_code == 404
 
 
+def test_batch_vehicle_model_changes_only_selected_rows_and_retries_without_new_logs(client, employee_client):
+    pid = project(client, vehicle_count=3)
+    first, second, third = snapshot(client, pid)['vehicles']
+    assert patch(client, pid, 'vehicles', second['id'], 'model', '', '旧型号').status_code == 200
+    rev = snapshot(client, pid)['rev']
+    url = f'/api/projects/{pid}/vehicles/batch-model'
+    payload = {'model': ' 新型号 ', 'vehicles': [{'id': first['id'], 'from': ''}, {'id': second['id'], 'from': '旧型号'}]}
+
+    assert employee_client.put(url, json=payload).json() == {'affected': 2, 'rev': rev + 1}
+    assert employee_client.put(url, json=payload).json() == {'affected': 0, 'rev': rev + 1}
+    snap = snapshot(client, pid)
+    assert {v['id']: v['model'] for v in snap['vehicles']} == {first['id']: '新型号', second['id']: '新型号', third['id']: ''}
+    logs = client.get('/api/history', params={'project_id': pid}).json()
+    updates = [log for log in logs if log['kind'] == 'vehicles' and log['field'] == 'model' and log['new_value'] == '新型号']
+    assert len(updates) == 2
+    assert {(log['row_id'], log['old_value']) for log in updates} == {(first['id'], ''), (second['id'], '旧型号')}
+    assert all(log['user_name'] == '测试员工' for log in updates)
+
+
+def test_batch_vehicle_model_conflict_keeps_every_original_and_rev(client, employee_client):
+    pid = project(client, vehicle_count=2)
+    first, stale = snapshot(client, pid)['vehicles']
+    assert patch(client, pid, 'vehicles', stale['id'], 'model', '', '同事已选').status_code == 200
+    before = snapshot(client, pid)
+    url = f'/api/projects/{pid}/vehicles/batch-model'
+    response = employee_client.put(url, json={'model': '统一型号', 'vehicles': [
+        {'id': first['id'], 'from': ''}, {'id': stale['id'], 'from': ''}]})
+    assert response.status_code == 409
+    conflict = response.json()['detail']
+    assert (conflict['vehicle_id'], conflict['vehicle_no'], conflict['current']) == (stale['id'], stale['vehicle_no'], '同事已选')
+    assert conflict['changed_by']
+    assert snapshot(client, pid) == before
+    assert not any(log['new_value'] == '统一型号' for log in client.get('/api/history', params={'project_id': pid}).json())
+
+
+def test_batch_vehicle_model_validates_full_selection_before_writing(client):
+    pid = project(client, vehicle_count=2)
+    first, removed = snapshot(client, pid)['vehicles']
+    foreign = create(client, project(client), 'vehicles', vehicle_no='同名车辆')
+    assert client.delete(f"/api/projects/{pid}/vehicles/{removed['id']}").status_code == 200
+    before = snapshot(client, pid)
+    url = f'/api/projects/{pid}/vehicles/batch-model'
+    selected = {'id': first['id'], 'from': ''}
+    for invalid, status in [(removed['id'], 404), (foreign['id'], 404), (first['id'], 422)]:
+        response = client.put(url, json={'vehicles': [selected, {'id': invalid, 'from': ''}], 'model': 'A'})
+        assert response.status_code == status
+    assert client.put(url, json={'vehicles': [], 'model': 'A'}).status_code == 422
+    assert client.put(url, json={'vehicles': [selected], 'model': 'A' * 201}).status_code == 422
+    assert snapshot(client, pid) == before
+
+
 def test_five_gap_rules(client):
     pid = project(client, vehicle_count=2)
     step = create(client, pid, 'steps', name='交付')

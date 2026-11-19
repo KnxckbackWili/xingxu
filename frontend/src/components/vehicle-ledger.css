@@ -14,6 +14,22 @@
 .vehicle-mobile-overview .vehicle-visit-links { align-items: flex-end; }
 .mobile-ledger-fields > summary { cursor: pointer; color: var(--agv-text-secondary); font-size: 12px; line-height: 44px; }
 .mobile-ledger-fields > .mobile-record-head { float: right; margin-bottom: 0; }
+.vehicle-batch-choices { margin-block: 14px 16px; overflow: hidden; border: 1px solid var(--agv-border); border-radius: var(--agv-radius); }
+.vehicle-batch-heading { display: flex; justify-content: space-between; align-items: center; padding-inline: 12px 4px; background: var(--agv-bg-subtle); }
+.vehicle-batch-heading small, .vehicle-batch-identity small, .vehicle-batch-original { color: var(--agv-text-secondary); font-size: 12px; }
+.vehicle-batch-heading small { margin-left: 4px; white-space: nowrap; }
+.vehicle-batch-list { max-height: min(37dvh, 285px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.vehicle-batch-list .ant-checkbox-wrapper { display: flex; min-height: 42px; align-items: center; width: 100%; margin: 0; padding: 3px 12px; border-top: 1px solid var(--agv-border-soft); }
+.vehicle-batch-list .ant-checkbox-wrapper > span:last-child { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; flex: 1; padding-right: 0; }
+.vehicle-batch-identity { display: flex; flex-direction: column; min-width: 0; }
+.vehicle-batch-identity strong { font-weight: 550; }
+.vehicle-batch-identity, .vehicle-batch-original { overflow-wrap: anywhere; }
+.vehicle-batch-original { max-width: 50%; text-align: end; }
+.vehicle-batch-target { display: block; margin-bottom: 6px; font-weight: 550; }
+.vehicle-batch-modal .ant-select { width: 100%; }
+.vehicle-batch-summary { margin: 10px 0 4px; color: var(--agv-text-secondary); }
+.vehicle-batch-summary strong { color: var(--agv-text); }
+.vehicle-batch-modal .ant-alert { margin-top: 10px; }
 @media (max-width: 760px) {
   .vehicle-ledger-tools { display: grid; grid-template-columns: minmax(0,1fr) auto auto; padding: 8px 16px 12px; gap: 6px; }
   .vehicle-ledger-tools h2 { margin: 0; }
@@ -21,7 +37,9 @@
   .vehicle-ledger-tools .ant-btn { padding-inline: 8px; font-size: 13px; }
   .vehicle-ledger-tools .ant-btn, .vehicle-extra-tools .ant-btn, .vehicle-extra-tools .file-button { min-height: 44px; }
   .vehicle-extra-tools { padding-inline: 16px; }
-  .vehicle-ledger-tools .ant-input-affix-wrapper { grid-row: 2; grid-column: 1/-1; max-width: none; min-height: 44px; padding-block: 0; }
+  .vehicle-ledger-tools .ant-input-affix-wrapper { grid-row: 2; grid-column: 1/3; max-width: none; min-height: 44px; padding-block: 0; }
+  .vehicle-ledger-tools .vehicle-batch-trigger { grid-row: 2; grid-column: 3; }
+  .vehicle-batch-list .ant-checkbox-wrapper, .vehicle-batch-heading > *, .vehicle-batch-modal .ant-select, .vehicle-batch-modal .ant-modal-footer .ant-btn { min-height: 44px; }
   .vehicle-ledger-tools input.ant-input { min-height: 0; }
   .vehicle-mobile-overview .vehicle-visit-link, .vehicle-mobile-overview .vehicle-link { min-height: 44px; }
   .vehicle-mobile-overview .vehicle-visit-link { max-width: 100%; }

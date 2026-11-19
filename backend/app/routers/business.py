@@ -1,9 +1,10 @@
 """Project workspace: snapshots, editable records, marks and immutable history."""
 from datetime import timedelta
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -209,6 +210,48 @@ def _get_row(db, project_id, kind, row_id, deleted=False):
     elif row.project_id != project_id:
         raise HTTPException(404, '记录不属于本项目')
     return row
+
+
+class VehicleModelSelection(BaseModel, extra='forbid'):
+    id: UUID
+    original_model: str = Field(alias='from')
+
+
+class VehicleModelBatch(BaseModel, extra='forbid'):
+    model: str
+    vehicles: list[VehicleModelSelection] = Field(min_length=1)
+
+
+@router.put('/projects/{project_id}/vehicles/batch-model')
+@permission('authenticated')
+def set_vehicle_models(project_id: str, payload: VehicleModelBatch, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    model = validate_values('vehicles', {'model': payload.model})['model']
+    originals = {str(vehicle.id): vehicle.original_model for vehicle in payload.vehicles}
+    if len(originals) != len(payload.vehicles):
+        raise HTTPException(422, '所选车辆不能重复')
+    project = _project_write(db, user, project_id)
+    vehicles = db.query(Vehicle).filter(Vehicle.project_id == project_id, Vehicle.deleted_at.is_(None),
+                                       Vehicle.id.in_(originals)).all()
+    if len(vehicles) != len(originals):
+        raise HTTPException(404, '所选车辆中有车辆已删除或不属于本项目，请刷新后重新选择')
+    changed = 0
+    for vehicle in vehicles:
+        # A retry after a lost response is a no-op for rows already at the target.
+        if vehicle.model == model:
+            continue
+        try:
+            apply_patch(db, user, project.id, 'vehicles', vehicle,
+                        {'model': {'from': originals[vehicle.id], 'to': model}})
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            raise HTTPException(409, {**exc.detail, 'vehicle_id': vehicle.id, 'vehicle_no': vehicle.vehicle_no,
+                                      'message': f'{vehicle.vehicle_no} 的车型已被修改。请核对后再提交。'}) from exc
+        changed += 1
+    if changed:
+        touch_project(db, project)
+    commit(db)
+    return {'affected': changed, 'rev': project.rev}
 
 
 @router.put('/projects/{project_id}/vehicles/{vehicle_id}/steps/{step_id}')

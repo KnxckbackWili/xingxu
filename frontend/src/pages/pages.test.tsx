@@ -6,7 +6,7 @@ import ProjectPage from "./Project";
 import History from "./History";
 import Settings from "./Settings";
 import { Templates, VehicleTypes } from "./Templates";
-import { api, patch, post } from "../api/client";
+import { ApiError, api, patch, post, put } from "../api/client";
 import { useSnapshot } from "../sync/useSnapshot";
 vi.mock("../api/client", async () => {
   const original = await vi.importActual<any>("../api/client");
@@ -206,6 +206,88 @@ describe("主要页面", () => {
     expect(
       screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
     ).toBeGreaterThan(0);
+  });
+  describe("批量设置车型", () => {
+    const vehicles = [
+      {id: "a1", vehicle_no: "AGV-001", fleet_no: "A组-01", model: ""},
+      {id: "a2", vehicle_no: "AGV-002", fleet_no: "A组-02", model: "叉取式"},
+      {id: "a3", vehicle_no: "AGV-003", fleet_no: "A组-03", model: ""},
+      {id: "b1", vehicle_no: "AGV-004", fleet_no: "B组-01", model: "潜伏搬运"},
+    ];
+    const data = {...snapshot, vehicles};
+    beforeEach(() => {
+      vi.mocked(useSnapshot).mockReturnValue({data, refresh, loading: false} as any);
+      vi.mocked(api).mockResolvedValue([{id: "type", name: "叉取式", is_enabled: true}]);
+      vi.mocked(put).mockResolvedValue({affected: 2, rev: 2});
+    });
+    const open = async () => {
+      fireEvent.click(screen.getByRole("button", {name: "批量设置车型"}));
+      return within(await screen.findByRole("dialog", {name: "批量设置车型"}));
+    };
+
+    it("全选只包含当前筛出的车辆，保留原值并在一次确认中提交", async () => {
+      const {router, rerender} = project("vehicles");
+      fireEvent.change(screen.getByRole("textbox", {name: "搜索车辆"}), {target: {value: "A组"}});
+      const dialog = await open();
+      expect(dialog.queryByRole("checkbox", {name: "选择 AGV-004"})).not.toBeInTheDocument();
+      const joined = {id: "new", vehicle_no: "AGV-005", fleet_no: "A组-05", model: ""};
+      vi.mocked(useSnapshot).mockReturnValue({
+        data: {...data, vehicles: [...vehicles, joined]}, refresh, loading: false,
+      } as any);
+      rerender(<RouterProvider router={router} />);
+      expect(dialog.queryByRole("checkbox", {name: "选择 AGV-005"})).not.toBeInTheDocument();
+      const confirm = dialog.getByRole("button", {name: /确认设置/});
+      expect(confirm).toBeDisabled();
+      fireEvent.click(dialog.getByRole("checkbox", {name: "全选当前结果"}));
+      fireEvent.change(dialog.getByRole("combobox", {name: "目标车型"}), {target: {value: "叉取式"}});
+      expect(dialog.getByText(/将修改/)).toHaveTextContent("将修改 2 台");
+      fireEvent.click(confirm);
+      await waitFor(() => expect(put).toHaveBeenCalledWith("/projects/p/vehicles/batch-model", {
+        model: "叉取式", vehicles: [{id: "a1", from: ""}, {id: "a2", from: "叉取式"}, {id: "a3", from: ""}],
+      }));
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(patch).not.toHaveBeenCalled();
+      await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
+    });
+
+    it("仅选未设车型，取消后没有变更；重新打开从未选择开始", async () => {
+      project("vehicles");
+      const dialog = await open();
+      fireEvent.click(dialog.getByRole("button", {name: "选未设车型"}));
+      expect(dialog.getByRole("checkbox", {name: "选择 AGV-001"})).toBeChecked();
+      expect(dialog.getByRole("checkbox", {name: "选择 AGV-002"})).not.toBeChecked();
+      expect(dialog.getByRole("checkbox", {name: "选择 AGV-003"})).toBeChecked();
+      fireEvent.click(dialog.getByRole("button", {name: /取\s*消/}));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(put).not.toHaveBeenCalled();
+      const reopened = await open();
+      expect(reopened.getByRole("checkbox", {name: "选择 AGV-001"})).not.toBeChecked();
+    });
+
+    it("同事修改过车型时保留自定义目标，重新核对后用最新原值再次提交", async () => {
+      vi.mocked(put).mockRejectedValueOnce(new ApiError(409, {
+        message: "AGV-002 车型已被同事修改", vehicle_id: "a2", current: "重载牵引", field: "model",
+      }));
+      project("vehicles");
+      const dialog = await open();
+      const checkbox = dialog.getByRole("checkbox", {name: "选择 AGV-002"});
+      fireEvent.click(checkbox);
+      const target = dialog.getByRole("combobox", {name: "目标车型"});
+      fireEvent.change(target, {target: {value: "现场专用车型"}});
+      fireEvent.click(dialog.getByRole("button", {name: /确认设置/}));
+      const check = await dialog.findByRole("button", {name: "重新核对车型"});
+      expect(checkbox).toBeChecked();
+      expect(target).toHaveValue("现场专用车型");
+      vi.mocked(api).mockResolvedValueOnce({...data, vehicles: vehicles.map(v => v.id === "a2" ? {...v, model: "重载牵引"} : v)});
+      fireEvent.click(check);
+      const confirm = dialog.getByRole("button", {name: /确认设置/});
+      await waitFor(() => expect(confirm).toBeEnabled());
+      fireEvent.click(confirm);
+      await waitFor(() => expect(put).toHaveBeenLastCalledWith("/projects/p/vehicles/batch-model", {
+        model: "现场专用车型", vehicles: [{id: "a2", from: "重载牵引"}],
+      }));
+      expect(put).toHaveBeenCalledTimes(2);
+    });
   });
   it("旧进退场地址进入车辆台账，按车号筛选并直接打开本批次点检", async () => {
     const fixture = {
