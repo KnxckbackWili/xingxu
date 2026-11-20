@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
+import type { ReactNode } from "react";
+import { PlusOutlined } from "@ant-design/icons";
 import type { Row } from "../api/types";
 
-type VehicleActivity = {
+export type VehicleActivity = {
   issues: Row[];
   open: number;
   records: Row[];
@@ -33,37 +35,54 @@ export function vehicleActivityById(issues: Row[], records: Row[]) {
   return index;
 }
 
-export function VehicleActivityPreview({activity, onOpen}: {activity?: VehicleActivity; onOpen: () => void}) {
-  if (!activity) return null;
-  const {issues, open, records} = activity;
-  const relevantIssues = issues.slice(0, open ? Math.min(open, 2) : 1);
-  const latest = records[0];
-  const fault = records.find(record => record.category === "故障");
-  return <button type="button" className="vehicle-activity-preview" onClick={onOpen}>
-    {!!issues.length && <span className="vehicle-activity-group">
-      <span className={open ? "vehicle-activity-label pending" : "vehicle-activity-label"}>
-        {open ? `待处理 ${open} 项` : `已关闭 ${issues.length} 项`}</span>
-      {relevantIssues.map(issue => <span key={issue.id} className="vehicle-activity-snippet">{issue.description}</span>)}
-    </span>}
-    {fault && <span className="vehicle-activity-group">
-      <span className="vehicle-activity-label">故障记录</span>
-      <span className="vehicle-activity-snippet">{fault.content}</span>
-    </span>}
-    {latest && latest !== fault && <span className="vehicle-activity-group">
-      <span className="vehicle-activity-label">最近车辆记录</span>
-      <span className="vehicle-activity-snippet">{latest.content}</span>
-    </span>}
-  </button>;
+function IssueList({issues}: {issues: Row[]}) {
+  if (!issues.length) return null;
+  return <ul className="vehicle-entries" aria-label="问题列表">{issues.map(issue =>
+    <li key={issue.id}>
+      <span className={`vehicle-entry-tag ${issue.is_closed ? "closed" : "pending"}`}>{issue.is_closed ? "已关闭" : "待处理"}</span>
+      <div className="vehicle-entry-content"><span>{issue.description}</span>
+        {issue.resolution?.trim() && <small>处理结果 · {issue.resolution}</small>}
+      </div>
+    </li>
+  )}</ul>;
 }
 
-export function VehicleIssues({activity, issuePath, onNavigate}: {activity?: VehicleActivity; issuePath: string; onNavigate: () => void}) {
-  const issues = activity?.issues || [];
+export function VehicleActivityList({vehicleNo, activity, onOpen, onAdd, children}: {
+  vehicleNo: string; activity?: VehicleActivity; onOpen: () => void; onAdd: () => void; children?: ReactNode;
+}) {
+  const issues = activity?.issues ?? [];
+  const records = activity?.records ?? [];
+  return <section className="vehicle-activity-list" aria-label={`${vehicleNo} 的问题与记录`}>
+    <div className="vehicle-activity-actions">
+      {issues.length > 0 && <strong>问题 {issues.length} 项{activity?.open ? ` · 待处理 ${activity.open} 项` : ""}</strong>}
+      {!children && <button type="button" className="vehicle-add-issue" aria-label={`给 ${vehicleNo} 添加问题`} onClick={onAdd}>
+        <PlusOutlined aria-hidden />添加问题
+      </button>}
+    </div>
+    {children}
+    <IssueList issues={issues} />
+    {records.length > 0 && <>
+      <div className="vehicle-records-heading"><strong>车辆记录 {records.length} 条</strong>
+        <button type="button" onClick={onOpen}>查看记录详情</button>
+      </div>
+      <ul className="vehicle-entries" aria-label="车辆记录列表">{records.map(record =>
+        <li key={record.id}>
+          <span className="vehicle-entry-tag">{record.category || "其他"}</span>
+          <div className="vehicle-entry-content">{record.content}</div>
+        </li>
+      )}</ul>
+    </>}
+  </section>;
+}
+
+export function VehicleIssues({activity, issuePath, onNavigate, children}: {
+  activity?: VehicleActivity; issuePath: string; onNavigate: () => void; children: ReactNode;
+}) {
+  const issues = activity?.issues ?? [];
   return <section className="vehicle-issue-section" aria-label="本车问题">
     <div className="vehicle-issue-heading"><h3>本车问题 <small>{issues.length} 项</small></h3>
       <Link to={issuePath} onClick={onNavigate}>办理本车问题</Link></div>
-    {issues.length > 0 && <ul>{issues.map(issue => <li key={issue.id}>
-      <span className={issue.is_closed ? "vehicle-activity-label" : "vehicle-activity-label pending"}>{issue.is_closed ? "已关闭" : "待处理"}</span>
-      <div><span>{issue.description}</span>{issue.resolution?.trim() && <small>处理结果 · {issue.resolution}</small>}</div>
-    </li>)}</ul>}
+    {children}
+    <IssueList issues={issues} />
   </section>;
 }

@@ -62,7 +62,8 @@ import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import VehicleBatchModel from "../components/VehicleBatchModel";
-import { VehicleActivityPreview, VehicleIssues, vehicleActivityById } from "../components/VehicleActivity";
+import { VehicleIssues, vehicleActivityById } from "../components/VehicleActivity";
+import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
 const projectFields = { name: "项目名称", customer: "客户", contract_no: "合同号", note: "项目备注" };
@@ -79,7 +80,7 @@ export default function ProjectPage({ user }: { user: User }) {
   const kind = tab === "work" ? "plan" : tab === "plan" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
-  const { data, refresh, loading, error } = useSnapshot<Snapshot>(
+  const { data, setData, refresh, loading, error } = useSnapshot<Snapshot>(
     `/projects/${id}`,
   );
   const [vehicleSearch, setVehicleSearch] = useState("");
@@ -144,6 +145,14 @@ export default function ProjectPage({ user }: { user: User }) {
   };
   const add = async (k: string, values: any, newId?: string) => {
     await post(`${base}/${k}`, { id: newId || uuid(), ...values });
+    await refresh(true);
+  };
+  const addVehicleIssue = async (vehicleId: string, description: string, newId: string) => {
+    const created: Row = await post(`${base}/issues`, { id: newId, vehicle_id: vehicleId, description });
+    setData(current => {
+      if (current?.project.id !== id || current.issues.some(issue => issue.id === created.id)) return current;
+      return { ...current, issues: [...current.issues, created] };
+    });
     await refresh(true);
   };
   const del = async (k: string, row: Row) => {
@@ -217,9 +226,10 @@ export default function ProjectPage({ user }: { user: User }) {
       title: "车辆编号",
       render: vehicleRecordLink,
     },
-    ...(vehicleActivity?.size ? [{ key: "activity", title: "问题与记录",
-      render: (row: Row) => <VehicleActivityPreview activity={vehicleActivity.get(row.id)} onOpen={() => setVehicle(row)} />,
-    }] : []),
+    { key: "activity", title: "问题与记录",
+      render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)}
+        onOpen={() => setVehicle(row)} onSave={(description, newId) => addVehicleIssue(row.id, description, newId)} />,
+    },
     ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
     { key: "fleet_no", title: "车号" },
     {
@@ -610,7 +620,10 @@ export default function ProjectPage({ user }: { user: User }) {
               />
             </div>
             <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)}
-              issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)} />
+              issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)}>
+              <VehicleIssueEntry key={activeVehicle.id} vehicleNo={activeVehicle.vehicle_no}
+                onSave={(description, newId) => addVehicleIssue(activeVehicle.id, description, newId)} />
+            </VehicleIssues>
             <h3 className="vehicle-record-heading">车辆记录</h3>
             <p className="muted">
               故障、维修、保养和检查，按真实发生情况留一条记录。
