@@ -162,7 +162,11 @@ describe("主要页面", () => {
     expect(screen.getByRole("link", { name: /测试项目/ })).toHaveAttribute("href", "/projects/p/plan");
     expect(screen.getByText("验收单已经交付。")).toBeVisible();
     expect(screen.getByRole("button", {name: "测试项目的项目状态，验收"})).toHaveAttribute("data-tone", "green");
-    expect(screen.getByRole("article", {name: "测试项目"})).toHaveTextContent("江鑫");
+    const closedCard = screen.getByRole("article", {name: "测试项目"});
+    expect(closedCard).toHaveTextContent("江鑫");
+    expect(within(closedCard).getAllByRole("button", {name: /^测试项目的项目/}).map(button => button.getAttribute("aria-label"))).toEqual([
+      "测试项目的项目状态，验收", "测试项目的项目人员，江鑫", "测试项目的项目金额，未填写",
+    ]);
     expect(screen.queryByText(/首次进场/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
   });
@@ -209,7 +213,9 @@ describe("主要页面", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
     const row = within(screen.getByRole("article", {name: p.name}));
     expect(row.getByRole("button", {name: "测试项目的项目状态，暂停"})).toHaveAttribute("data-tone", "red");
-    expect(row.getByRole("button", {name: "测试项目的项目人员，谭京鸿、孙晓杰"})).toBeVisible();
+    expect(row.getAllByRole("button", {name: /^测试项目的项目/}).map(button => button.getAttribute("aria-label"))).toEqual([
+      "测试项目的项目状态，暂停", "测试项目的项目人员，谭京鸿、孙晓杰", "测试项目的项目金额，未填写",
+    ]);
     expect(row.queryByText(/第 2 次进场/)).not.toBeInTheDocument();
     expect(row.getByText(/撤场必做待确认/)).toHaveTextContent("撤场必做待确认 3 项");
     expect(row.getByText(/项目事务已办/)).toHaveTextContent("项目事务已办 6 / 8 项");

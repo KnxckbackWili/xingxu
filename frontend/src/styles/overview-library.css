@@ -48,9 +48,9 @@
 
 .overview-line {
   display: grid;
-  grid-template-columns: minmax(132px, 1.8fr) minmax(102px, 1fr) minmax(102px, 1.15fr) minmax(0, 4.6fr) 48px;
+  grid-template-columns: minmax(132px, 1.8fr) minmax(102px, 1fr) minmax(96px, 1.2fr) minmax(102px, 1.15fr) minmax(0, 4.6fr) 48px;
   align-items: center;
-  gap: 16px;
+  gap: clamp(10px, 1vw, 16px);
   padding: 13px 22px;
 }
 
@@ -99,6 +99,12 @@
 .overview-closed-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; }
 .overview-closed-heading .overview-closed-title { flex: 1; min-width: 0; }
 .overview-closed-heading .overview-status-button { flex: none; max-width: 10em; }
+.overview-closed-heading .project-personnel-button { min-width: 0; }
+@media (min-width: 1101px) {
+  .overview-project-heading .project-personnel-label { display: none; }
+  .overview-closed-heading .overview-closed-title { flex-basis: min(180px, 100%); }
+  .overview-closed-heading .project-personnel-button { max-width: 40%; }
+}
 .overview-status-editor { display: grid; gap: 8px; margin-block: 14px 6px; }
 .overview-status-editor > label { color: var(--agv-text-secondary); font-size: 13px; }
 .overview-status-editor > [role=alert] { color: var(--agv-danger); }
@@ -413,6 +419,7 @@
 }
 
 @media (max-width: 700px) {
+  .overview-project-heading .overview-project-link, .overview-closed-heading .overview-closed-title { flex: 1 0 100%; }
   .overview-filter-bar { gap: 6px 10px; margin-block: 12px; }
   .overview-filter-field { flex: 1; }
   .overview-filter-field select { flex: 1; min-width: 0; min-height: 44px; }

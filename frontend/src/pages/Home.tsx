@@ -185,7 +185,16 @@ function pendingUrl(projectId: string, kind: Kind) {
 }
 
 type ProjectSaved = (updated: Project) => void;
-type OverviewRowProps = { project: OverviewProject; onSaved: ProjectSaved; personnelSuggestions: string[] };
+type OverviewRowProps = { project: OverviewProject; onSaved: ProjectSaved };
+type OverviewFieldsProps = OverviewRowProps & { personnelSuggestions: string[]; onEditStatus: () => void };
+
+function OverviewFields({ project, onSaved, personnelSuggestions, onEditStatus }: OverviewFieldsProps) {
+  return <>
+    <ProjectStatusButton project={project} onEdit={onEditStatus} />
+    <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
+    <ProjectAmount project={project} onSaved={onSaved} />
+  </>;
+}
 
 function notePreview(value: string) {
   const note = value.trim();
@@ -216,13 +225,12 @@ function OverviewNote({ project, onSaved }: { project: OverviewProject; onSaved:
   </div>;
 }
 
-function ProjectContext({ project, onSaved, personnelSuggestions }: OverviewRowProps) {
+function ProjectContext({ project, onSaved }: OverviewRowProps) {
   const visit = project.latest_visit;
   const totalWork = project.totals?.work || 0;
   const totalVehicles = project.totals?.vehicles || 0;
   return <div className="overview-context">
     <OverviewNote project={project} onSaved={onSaved} />
-    <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
     {!project.is_closed && visit && visit.status !== "departed" && visit.required_pending > 0 && <span>
       {visit.status === "preparing_departure" ? "撤场" : "进场"}必做待确认 <b>{visit.required_pending}</b> 项
     </span>}
@@ -233,7 +241,7 @@ function ProjectContext({ project, onSaved, personnelSuggestions }: OverviewRowP
   </div>;
 }
 
-function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }: OverviewRowProps & { onEditStatus: () => void }) {
+function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }: OverviewFieldsProps) {
   const [expanded, setExpanded] = useState(false);
   const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
   const detailId = `project-details-${project.id}`;
@@ -250,10 +258,9 @@ function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }
               )}
             </span>
           </Link>
-          <ProjectStatusButton project={project} onEdit={onEditStatus} />
-          <ProjectAmount project={project} onSaved={onSaved} />
+          <OverviewFields project={project} onEditStatus={onEditStatus} onSaved={onSaved} personnelSuggestions={personnelSuggestions} />
         </div>
-        <ProjectContext project={project} onSaved={onSaved} personnelSuggestions={personnelSuggestions} />
+        <ProjectContext project={project} onSaved={onSaved} />
         <div className="overview-metrics">
           {kinds.map(kind => {
             const count = project.gaps?.[kind] || 0;
@@ -391,6 +398,7 @@ export default function Home() {
             <div className="overview-line overview-labels" aria-hidden="true">
               <span>项目</span>
               <span>项目状态</span>
+              <span>项目人员</span>
               <span>项目金额</span>
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
@@ -421,10 +429,9 @@ export default function Home() {
                           <Tag>已结束</Tag>
                           <ArrowRightOutlined />
                         </Link>
-                        <ProjectStatusButton project={p} onEdit={() => setStatusProject(p)} />
-                        <ProjectAmount project={p} onSaved={projectSaved} />
+                        <OverviewFields project={p} onEditStatus={() => setStatusProject(p)} onSaved={projectSaved} personnelSuggestions={personnelSuggestions} />
                       </div>
-                      <ProjectContext project={p} onSaved={projectSaved} personnelSuggestions={personnelSuggestions} />
+                      <ProjectContext project={p} onSaved={projectSaved} />
                     </article>
                   ))}
                 </div>
