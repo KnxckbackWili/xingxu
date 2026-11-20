@@ -62,6 +62,7 @@ import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import VehicleBatchModel from "../components/VehicleBatchModel";
+import { VehicleActivityPreview, VehicleIssues, vehicleActivityById } from "../components/VehicleActivity";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
 const projectFields = { name: "项目名称", customer: "客户", contract_no: "合同号", note: "项目备注" };
@@ -83,6 +84,8 @@ export default function ProjectPage({ user }: { user: User }) {
   );
   const [vehicleSearch, setVehicleSearch] = useState("");
   const batch = useMemo(() => data && kind === "vehicles" ? vehicleVisitRows(data, params) : undefined, [data, params, kind]);
+  const vehicleActivity = useMemo(() => kind === "vehicles" && data
+    ? vehicleActivityById(data.issues, data.vehicle_records) : undefined, [kind, data?.issues, data?.vehicle_records]);
   const [vehicle, setVehicle] = useState<Row>(),
     [issue, setIssue] = useState<Row>(),
     [types, setTypes] = useState<Row[]>([]),
@@ -197,11 +200,15 @@ export default function ProjectPage({ user }: { user: User }) {
   const fileFor = (owner: string) =>
     namedFiles.filter((f) => f.owner_id === owner);
   const vehicleRecordLink = (row: Row) =>
-    <button className="link-button vehicle-link" onClick={() => setVehicle(row)}>{row.vehicle_no}<DownOutlined /></button>;
+    <button className="link-button vehicle-link" onClick={() => setVehicle(row)}>{row.vehicle_no}<DownOutlined aria-hidden /></button>;
   const visitLinks = (row: Row) => batch && <VehicleVisitLinks vehicle={row} batch={batch} search={params} />;
   const vehicleTerm = vehicleSearch.trim().toLowerCase();
+  const unlinkedIssues = kind === "vehicles" ? d.issues.filter(row => !row.vehicle_id && !row.is_closed).length : 0;
+  const onlyActivity = params.get("activity") === "1";
+  const vehiclesWithActivity = vehicleActivity ? d.vehicles.filter(v => vehicleActivity.has(v.id)).length : 0;
   const vehicleRows = kind === "vehicles" ? d.vehicles.filter(row =>
     (!vehicleTerm || [row.vehicle_no, row.fleet_no, row.model].some(value => String(value || "").toLowerCase().includes(vehicleTerm)))
+    && (!onlyActivity || vehicleActivity?.has(row.id))
     && (!only || incomplete(row) || (batch?.visit?.status !== "departed" && batch?.byVehicle.get(row.id)?.some(task => !task.done)))
   ) : [];
   const titleCols: Column[] = [
@@ -210,6 +217,9 @@ export default function ProjectPage({ user }: { user: User }) {
       title: "车辆编号",
       render: vehicleRecordLink,
     },
+    ...(vehicleActivity?.size ? [{ key: "activity", title: "问题与记录",
+      render: (row: Row) => <VehicleActivityPreview activity={vehicleActivity.get(row.id)} onOpen={() => setVehicle(row)} />,
+    }] : []),
     ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
     { key: "fleet_no", title: "车号" },
     {
@@ -229,6 +239,12 @@ export default function ProjectPage({ user }: { user: User }) {
   ];
   const activeVehicle = vehicle && d.vehicles.find((v) => v.id === vehicle.id);
   const activeIssue = issue && d.issues.find((v) => v.id === issue.id);
+  const issueScope = kind === "issues" ? params.get("vehicle") : null;
+  const scopedVehicle = issueScope && d.vehicles.find(v => v.id === issueScope);
+  const unlinked = issueScope === "unlinked";
+  const issueVehicles = kind === "issues" ? d.vehicles.map(v => ({
+    value: v.id, label: v.fleet_no ? `${v.vehicle_no} · ${v.fleet_no}` : v.vehicle_no,
+  })) : [];
   return (
     <>
       <header className="project-page-heading">
@@ -328,7 +344,11 @@ export default function ProjectPage({ user }: { user: User }) {
         {kind === "vehicles" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
         {kind !== "plan" && kind !== "documents" && kind !== "vehicles" && <Toolbar
           only={only}
-          setOnly={value => setParams(value ? { pending: "1" } : {})}
+          setOnly={value => setParams(current => {
+            const next = new URLSearchParams(current);
+            if (value) next.set("pending", "1"); else next.delete("pending");
+            return next;
+          })}
           exportPath={`${base}/export.xlsx?kind=${kind}`}
           importPath={kind === "issues" ? undefined : `${base}/import/${kind}`}
           onRefresh={() => void refresh(true)}
@@ -351,6 +371,16 @@ export default function ProjectPage({ user }: { user: User }) {
               <Button type="text" aria-expanded={vehicleTools} aria-controls="vehicle-tools"
                 onClick={() => setVehicleTools(open => !open)}>车辆工具 <DownOutlined /></Button>
             </div>
+            {(vehiclesWithActivity > 0 || onlyActivity || unlinkedIssues > 0) && <div className="vehicle-activity-tools">
+              {(vehiclesWithActivity > 0 || onlyActivity) && <Button size="small" aria-pressed={onlyActivity}
+                type={onlyActivity ? "primary" : "default"} onClick={() => setParams(current => {
+                  const next = new URLSearchParams(current);
+                  if (onlyActivity) next.delete("activity"); else next.set("activity", "1");
+                  return next;
+                })}>有问题或记录 · {vehiclesWithActivity} 台</Button>}
+              {unlinkedIssues > 0 && <Link to={`${base}/issues?vehicle=unlinked&pending=1`}>
+                未关联车辆的待处理问题 · {unlinkedIssues} 项</Link>}
+            </div>}
             {vehicleTools && <div id="vehicle-tools" className="vehicle-extra-tools">
               <Button onClick={() => setManageSteps(true)}>管理逐车事务</Button>
               <ImportExcel label="导入车辆台账" path={`${base}/import/vehicles`} onDone={() => void refresh(true)} />
@@ -360,6 +390,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </div>}
             <EditableGrid
               rows={vehicleRows}
+              mobileSummaryField="activity"
               mobileOverview={batch?.visit ? {
                 render: row => <div className="vehicle-mobile-overview"><div>{vehicleRecordLink(row)}
                   {row.model && <small>{row.model}</small>}</div>{visitLinks(row)}</div>,
@@ -393,7 +424,7 @@ export default function ProjectPage({ user }: { user: User }) {
               }
               addPlaceholder="输入车辆编号，按回车新增一台车"
               empty={
-                vehicleTerm ? "没有匹配的车辆" : only ? "当前没有待办车辆" : "还没有车辆，从下方输入编号添加"
+                vehicleTerm || onlyActivity ? "没有匹配的车辆" : only ? "当前没有待办车辆" : "还没有车辆，从下方输入编号添加"
               }
             />
             {d.steps.length > 0 && <div className="bulk-actions">
@@ -430,29 +461,24 @@ export default function ProjectPage({ user }: { user: User }) {
         </div>}
         {kind === "issues" && (
           <>
-            <div className="issue-quick">
-              <AddRow
-                placeholder="遇到什么问题？写一句话，回车上报"
-                onAdd={(description, newId) =>
-                  add("issues", { description }, newId)
-                }
-              />
-            </div>
+            {issueScope && <div className="issue-scope">
+              <h2>{unlinked ? "未关联车辆的问题" : scopedVehicle ? `${scopedVehicle.vehicle_no} 的问题` : "这台车辆已移除"}</h2>
+              <Link to={`${base}/issues`}>查看全部问题</Link>
+            </div>}
+            {(!issueScope || scopedVehicle) && <IssueQuickEntry key={`${id}:${issueScope || ""}`} vehicles={issueVehicles}
+              vehicleId={scopedVehicle ? scopedVehicle.id : undefined}
+              onAdd={(description, newId, vehicleId) => add("issues", { description, vehicle_id: vehicleId }, newId)} />}
             <EditableGrid
-              rows={d.issues.filter((r) => !only || !r.is_closed)}
+              rows={d.issues.filter(r => (!only || !r.is_closed) &&
+                (!issueScope || (unlinked ? !r.vehicle_id : r.vehicle_id === issueScope)))}
               columns={[
                 { key: "description", title: "问题描述", wide: true },
                 {
                   key: "vehicle_id",
                   title: "关联车辆",
-                  type: "select",
-                  options: [
-                    { value: "", label: "不关联" },
-                    ...d.vehicles.map((v) => ({
-                      value: v.id,
-                      label: v.vehicle_no,
-                    })),
-                  ],
+                  render: r => <EditableCell label="关联车辆" placeholder="选择车辆" value={r.vehicle_id} type="select"
+                    options={[{ value: "", label: "不关联" }, ...issueVehicles]}
+                    onSave={(from, to) => save("issues", r, "vehicle_id", from, to)} />,
                 },
                 {
                   key: "is_closed",
@@ -508,7 +534,7 @@ export default function ProjectPage({ user }: { user: User }) {
               ]}
               onSave={(r, k, f, t) => save("issues", r, k, f, t)}
               onDelete={(r) => void del("issues", r)}
-              empty={only ? "所有问题都已关闭" : "暂无问题，遇到情况随手记一条"}
+              empty={issueScope ? (only ? "当前范围暂无未关问题" : "当前范围暂无问题") : (only ? "所有问题都已关闭" : "暂无问题，遇到情况随手记一条")}
             />
           </>
         )}
@@ -583,13 +609,14 @@ export default function ProjectPage({ user }: { user: User }) {
                 }
               />
             </div>
+            <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)}
+              issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)} />
+            <h3 className="vehicle-record-heading">车辆记录</h3>
             <p className="muted">
               故障、维修、保养和检查，按真实发生情况留一条记录。
             </p>
             <EditableGrid
-              rows={d.vehicle_records.filter(
-                (r) => r.vehicle_id === activeVehicle.id,
-              )}
+              rows={vehicleActivity?.get(activeVehicle.id)?.records || []}
               columns={[
                 {
                   key: "category",
@@ -648,6 +675,24 @@ export default function ProjectPage({ user }: { user: User }) {
     </>
   );
 }
+function IssueQuickEntry({ vehicles, vehicleId, onAdd }: {
+  vehicles: { value: string; label: string }[];
+  vehicleId?: string;
+  onAdd: (description: string, newId: string, vehicleId: string | null) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<string>();
+  return <div className="issue-quick">
+    {!vehicleId && vehicles.length > 0 && <Select
+      aria-label="上报问题关联车辆" placeholder="关联车辆（可选）" allowClear showSearch optionFilterProp="label"
+      value={selected} options={vehicles} onChange={setSelected}
+    />}
+    <AddRow placeholder="遇到什么问题？写一句话，回车上报" onAdd={async (description, newId) => {
+      await onAdd(description, newId, vehicleId || selected || null);
+      setSelected(current => current === selected ? undefined : current);
+    }} />
+  </div>;
+}
+
 function ModelCell({
   value,
   types,

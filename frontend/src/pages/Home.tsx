@@ -22,7 +22,7 @@ import {
   FolderOpenOutlined,
   DeleteOutlined,
 } from "@ant-design/icons";
-import { api, post } from "../api/client";
+import { api, patch, post } from "../api/client";
 import {
   kinds,
   labels,
@@ -35,6 +35,7 @@ import {
 } from "../api/types";
 import { useSnapshot } from "../sync/useSnapshot";
 import { EmptyState, Loading, PageTitle } from "../components/Shared";
+import { EditableCell } from "../components/EditableGrid";
 import ProjectTrash from "../components/ProjectTrash";
 import { ProjectStatusButton, ProjectStatusEditor } from "../components/ProjectStatus";
 import "../styles/overview-library.css";
@@ -121,6 +122,9 @@ export function ProjectCreate({
               <Input placeholder="选填" />
             </Form.Item>
           </div>
+          <Form.Item name="note" label="项目备注">
+            <Input.TextArea placeholder="选填，保存后会显示在项目总览" autoSize={{minRows: 2, maxRows: 5}} />
+          </Form.Item>
           <Form.Item name="template_id" label="项目模板">
             <Select
               allowClear
@@ -166,18 +170,43 @@ const visitStatusLabel = {
   departed: "已撤场",
 };
 
-function ProjectContext({ project }: { project: OverviewProject }) {
-  const [showNote, setShowNote] = useState(false);
+type ProjectSaved = (updated: Project) => void;
+
+function notePreview(value: string) {
+  const note = value.trim();
+  const firstLines = note.split("\n", 3).join("\n");
+  const excerpt = Array.from(firstLines).slice(0, 68).join("").trimEnd();
+  return excerpt === note ? note : excerpt + "…";
+}
+
+function OverviewNote({ project, onSaved }: { project: OverviewProject; onSaved: ProjectSaved }) {
+  const [expanded, setExpanded] = useState(false);
+  const raw = project.note || "";
+  const note = raw.trim();
+  const id = `overview-note-${project.id}`;
+  return <div className={`overview-project-note ${note ? "has-note" : "is-empty"}`}>
+    {note && <strong>项目备注</strong>}
+    <div id={id} className="overview-note-value">
+      <EditableCell label="项目备注" type="textarea" value={raw} placeholder="＋ 备注"
+        formatText={expanded ? text => text.trim() : notePreview}
+        onSave={async (from, to) => {
+          const updated = await patch(`/projects/${project.id}`, {note: {from, to}});
+          onSaved(updated);
+        }} />
+    </div>
+    {notePreview(note) !== note && <button type="button" className="overview-note-toggle"
+      aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>
+      {expanded ? "收起备注" : "展开备注"}
+    </button>}
+  </div>;
+}
+
+function ProjectContext({ project, onSaved }: { project: OverviewProject; onSaved: ProjectSaved }) {
   const visit = project.latest_visit;
   const totalWork = project.totals?.work || 0;
   const totalVehicles = project.totals?.vehicles || 0;
-  const note = project.note?.trim() || "";
-  const compact = note.replace(/\s+/g, " ");
-  const beginning = Array.from(compact).slice(0, 68).join("");
-  const excerpt = beginning === compact ? compact : beginning + "…";
-  const longNote = beginning !== compact || note.split("\n").length > 3;
-  const noteId = `overview-note-${project.id}`;
   return <div className="overview-context">
+    <OverviewNote project={project} onSaved={onSaved} />
     {visit ? <Link className={`overview-visit visit-${visit.status}`} to={`/projects/${project.id}/vehicles?visit=${encodeURIComponent(visit.id)}`}>
       {project.is_closed && "末次登记 · "}{visit.sequence === 1 ? "首次进场" : `第 ${visit.sequence} 次进场`} · {visitStatusLabel[visit.status]}<ArrowRightOutlined />
     </Link> : visit === null && <span className="overview-visit">未登记进场</span>}
@@ -188,15 +217,10 @@ function ProjectContext({ project }: { project: OverviewProject }) {
     {totalVehicles > 0 && (project.totals.vehicle_steps > 0
       ? <span>车辆环节办齐 <b>{totalVehicles - (project.gaps?.vehicles || 0)} / {totalVehicles}</b> 台</span>
       : <span>车辆 <b>{totalVehicles}</b> 台</span>)}
-    {note && <div className="overview-project-note"><strong>项目备注</strong>{" "}
-      <span id={noteId}>{showNote || !longNote ? note : excerpt}</span>
-      {longNote && <button type="button" aria-expanded={showNote} aria-controls={noteId}
-        onClick={() => setShowNote(open => !open)}>{showNote ? "收起备注" : "展开备注"}</button>}
-    </div>}
   </div>;
 }
 
-function ProjectSummary({ project, onEditStatus }: { project: OverviewProject; onEditStatus: () => void }) {
+function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewProject; onEditStatus: () => void; onSaved: ProjectSaved }) {
   const [expanded, setExpanded] = useState(false);
   const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
   const detailId = `project-details-${project.id}`;
@@ -215,7 +239,7 @@ function ProjectSummary({ project, onEditStatus }: { project: OverviewProject; o
           </Link>
           <ProjectStatusButton project={project} onEdit={onEditStatus} />
         </div>
-        <ProjectContext project={project} />
+        <ProjectContext project={project} onSaved={onSaved} />
         <div className="overview-metrics">
           {kinds.map(kind => {
             const count = project.gaps?.[kind] || 0;
@@ -278,10 +302,9 @@ export default function Home() {
   const [search, setSearch] = useState(""),
     [trashOpen, setTrashOpen] = useState(false);
   const [statusProject, setStatusProject] = useState<Project>();
-  const statusSaved = (updated: Project) => {
+  const projectSaved = (updated: Project) => {
     setData(current => current && ({ ...current, projects: current.projects.map(p =>
-      p.id === updated.id && p.rev <= updated.rev ? {...p, status_label: updated.status_label, rev: updated.rev} : p) }));
-    setStatusProject(undefined);
+      p.id === updated.id && p.rev <= updated.rev ? {...p, ...updated} : p) }));
     void refresh(true);
   };
   const navigate = useNavigate();
@@ -336,7 +359,7 @@ export default function Home() {
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
             </div>
-            {active.map(project => <ProjectSummary key={project.id} project={project} onEditStatus={() => setStatusProject(project)} />)}
+            {active.map(project => <ProjectSummary key={project.id} project={project} onEditStatus={() => setStatusProject(project)} onSaved={projectSaved} />)}
           </div>
         )}
       </section>
@@ -363,7 +386,7 @@ export default function Home() {
                         </Link>
                         <ProjectStatusButton project={p} onEdit={() => setStatusProject(p)} />
                       </div>
-                      <ProjectContext project={p} />
+                      <ProjectContext project={p} onSaved={projectSaved} />
                     </article>
                   ))}
                 </div>
@@ -373,7 +396,7 @@ export default function Home() {
         />
       )}
       {statusProject && <ProjectStatusEditor key={statusProject.id} project={statusProject}
-        onClose={() => setStatusProject(undefined)} onSaved={statusSaved} />}
+        onClose={() => setStatusProject(undefined)} onSaved={updated => { projectSaved(updated); setStatusProject(undefined); }} />}
       <Drawer title="项目回收站" open={trashOpen} onClose={() => setTrashOpen(false)} width={640} destroyOnClose>
         <ProjectTrash onRestored={() => refresh(true)} />
       </Drawer>

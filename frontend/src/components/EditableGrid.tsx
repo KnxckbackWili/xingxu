@@ -23,6 +23,7 @@ export function EditableCell({
   onSave,
   label,
   placeholder = "点击填写",
+  formatText,
   type = "text",
   options = [],
 }: {
@@ -30,6 +31,7 @@ export function EditableCell({
   onSave: (from: any, to: any) => Promise<any>;
   label: string;
   placeholder?: string;
+  formatText?: (text: string) => string;
   type?: Column["type"] | "textarea";
   options?: Column["options"];
 }) {
@@ -41,6 +43,7 @@ export function EditableCell({
     [error, setError] = useState("");
   const [acceptedValue, setAcceptedValue] = useState<{ value: any }>();
   const displayValue = acceptedValue ? acceptedValue.value : value;
+  const text = formatText ? formatText(String(displayValue ?? "")) : String(displayValue ?? "");
   useEffect(() => setAcceptedValue(undefined), [value]);
   const original = useRef<any>();
   const busy = useRef(false);
@@ -154,6 +157,7 @@ export function EditableCell({
               aria-label={label}
               autoFocus
               showSearch
+              optionFilterProp="label"
               value={draft || undefined}
               options={options}
               onChange={(v) => setDraft(v)}
@@ -186,13 +190,14 @@ export function EditableCell({
           className="cell-button"
           onClick={begin}
           aria-label={`编辑${label}`}
+          aria-description={formatText && text ? text : undefined}
         >
-          {displayValue !== "" && displayValue != null ? (
+          {text !== "" ? (
             type === "select" ? (
               options.find((o) => o.value === displayValue)?.label ||
-              String(displayValue)
+              text
             ) : (
-              String(displayValue)
+              text
             )
           ) : (
             <span className="placeholder">{placeholder}</span>
@@ -270,6 +275,7 @@ export default function EditableGrid({
   addPlaceholder = "输入名称，按回车添加",
   rowPrefix,
   mobileOverview,
+  mobileSummaryField,
   empty = "还没有记录",
   onReorder,
 }: {
@@ -281,10 +287,12 @@ export default function EditableGrid({
   addPlaceholder?: string;
   rowPrefix?: (row: Row) => ReactNode;
   mobileOverview?: { render: (row: Row) => ReactNode; detailsLabel: string; hiddenFields: string[] };
+  mobileSummaryField?: string;
   empty?: string;
   onReorder?: (from: string, to: string) => void;
 }) {
   const dragging = useRef<string>("");
+  const summaryColumn = columns.find(column => column.key === mobileSummaryField);
   const render = (row: Row, col: Column) =>
     col.render ? (
       col.render(row)
@@ -368,6 +376,7 @@ export default function EditableGrid({
               <span>{String(row.name || row.vehicle_no || row.description || "记录")}</span>
               {deleteButton}
             </div>}
+            {!mobileOverview && summaryColumn && render(row, summaryColumn)}
             {columns.some((c) => c.mobileCompact) && (
               <div className="mobile-checks">
                 {columns
@@ -381,7 +390,7 @@ export default function EditableGrid({
               </div>
             )}
             {columns
-              .filter((c) => !c.mobileCompact && !mobileOverview?.hiddenFields.includes(c.key))
+              .filter((c) => !c.mobileCompact && c.key !== mobileSummaryField && !mobileOverview?.hiddenFields.includes(c.key))
               .map((c) => (
                 <div className="mobile-field" key={c.key}>
                   <label>{c.title}</label>
@@ -392,6 +401,7 @@ export default function EditableGrid({
           return <article className="mobile-record" key={row.id}>
             {mobileOverview ? <>
               {mobileOverview.render(row)}
+              {summaryColumn && render(row, summaryColumn)}
               <details className="mobile-ledger-fields">
                 <summary>{mobileOverview.detailsLabel}</summary>
                 {fields}

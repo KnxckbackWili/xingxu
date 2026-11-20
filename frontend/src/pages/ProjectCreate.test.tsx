@@ -17,6 +17,7 @@ it('新建项目取消上级可选事项时，同时排除子事项，并保留�
   fireEvent.click(screen.getByRole('button', { name: /新建项目/ }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/templates'));
   fireEvent.change(screen.getByPlaceholderText('例如：苏州工厂 AGV 项目'), { target: { value: '子事项选择验收' } });
+  fireEvent.change(screen.getByRole('textbox', {name: '项目备注'}), {target: {value: '入场前请联系仓管'}});
   fireEvent.mouseDown(screen.getByRole('combobox'));
   fireEvent.click(await screen.findByText('层级模板'));
   const parent = await screen.findByRole('checkbox', { name: '1 项目对接' });
@@ -27,5 +28,5 @@ it('新建项目取消上级可选事项时，同时排除子事项，并保留�
   await waitFor(() => { expect(child).not.toBeChecked(); expect(child).toBeDisabled(); });
   expect(screen.getByRole('checkbox', { name: '2 培训' })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  await waitFor(() => expect(post).toHaveBeenCalledWith('/projects', expect.objectContaining({ optional_row_ids: ['other'] })));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/projects', expect.objectContaining({ optional_row_ids: ['other'], note: '入场前请联系仓管' })));
 });

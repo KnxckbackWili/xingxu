@@ -195,6 +195,28 @@ describe("主要页面", () => {
     expect(row).not.toHaveTextContent("车辆环节办齐");
     expect(row).not.toHaveTextContent("项目备注");
   });
+  it("在总览中添加项目备注，轮询更新后直接显示多行原文", async () => {
+    const p = {...snapshot.project, rev: 1, note: "", totals: {}, gaps: {}};
+    const note = "待客户确认电梯接口\n二次进场前通知仓管";
+    const setData = vi.fn();
+    vi.mocked(useSnapshot).mockReturnValue({data: {projects: [p]}, setData, refresh} as any);
+    vi.mocked(patch).mockResolvedValueOnce({...p, note, rev: 2});
+    const view = render(<MemoryRouter><Home /></MemoryRouter>);
+    const row = within(screen.getByRole("article", {name: p.name}));
+    fireEvent.click(row.getByRole("button", {name: "编辑项目备注"}));
+    const input = row.getByRole("textbox", {name: "项目备注"});
+    fireEvent.change(input, {target: {value: note}});
+    fireEvent.blur(input);
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/projects/p", {note: {from: "", to: note}}));
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
+    const updated = setData.mock.calls[0][0]({projects: [p]});
+    expect(updated.projects[0]).toMatchObject({note, rev: 2});
+    vi.mocked(useSnapshot).mockReturnValue({data: updated, setData, refresh} as any);
+    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
+    expect(row.getByRole("button", {name: "编辑项目备注"}).textContent).toBe(note);
+    expect(row.getByText("项目备注")).toBeVisible();
+    expect(row.getByRole("button", {name: /查看测试项目待办明细/})).toHaveAttribute("aria-expanded", "false");
+  });
   describe("在项目总览编辑状态", () => {
     const setup = (status: string, closed = false) => {
       const p = {...snapshot.project, status_label: status, is_closed: closed, rev: 1, totals: {}, gaps: {}};
@@ -273,6 +295,39 @@ describe("主要页面", () => {
     expect(
       screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
     ).toBeGreaterThan(0);
+  });
+  it("车辆台账直接展示本车问题和既有记录，详情按车辆查看", async () => {
+    const fixture = {...snapshot,
+      vehicles: [...snapshot.vehicles, {id: "v2", vehicle_no: "AGV-02"}, {id: "v3", vehicle_no: "AGV-03"}],
+      issues: [
+        {id: "old", vehicle_id: "v", description: "驱动轮异响", is_closed: true},
+        {id: "open", vehicle_id: "v", description: "充电插头松动", is_closed: false},
+        {id: "other", vehicle_id: "v2", description: "右轮挡板变形", is_closed: false},
+        {id: "unlinked", description: "等待场地通电", is_closed: false},
+      ],
+      vehicle_records: [
+        {id: "fault", vehicle_id: "v", category: "故障", content: "左前灯闪烁", recorded_on: "2026-01-02"},
+        {id: "note", vehicle_id: "v", category: "其他", content: "已更换电池接头", recorded_on: "2026-01-03"},
+      ]};
+    vi.mocked(useSnapshot).mockReturnValue({data: fixture, refresh} as any);
+    project("vehicles");
+    const row = within(screen.getByRole("row", {name: /AGV-01/}));
+    expect(row.getByText("充电插头松动")).toBeVisible();
+    expect(row.getByText("左前灯闪烁")).toBeVisible();
+    expect(row.getByText("已更换电池接头")).toBeVisible();
+    expect(row.queryByText("右轮挡板变形")).not.toBeInTheDocument();
+    expect(row.queryByText("等待场地通电")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", {name: "未关联车辆的待处理问题 · 1 项"})).toHaveAttribute("href", "/projects/p/issues?vehicle=unlinked&pending=1");
+    fireEvent.click(screen.getByRole("button", {name: "有问题或记录 · 2 台"}));
+    expect(screen.queryByRole("row", {name: /AGV-03/})).toBeNull();
+    expect(screen.getByRole("row", {name: /AGV-02/})).toBeVisible();
+    const card = screen.getAllByRole("article").find(card => within(card).queryByRole("button", {name: "AGV-01"}))!;
+    expect(within(card).getByText("充电插头松动").closest("details")).toBeNull();
+    fireEvent.click(row.getByRole("button", {name: "AGV-01"}));
+    const drawer = within(await screen.findByRole("dialog", {name: /AGV-01/}));
+    expect(drawer.getByText("充电插头松动")).toBeVisible();
+    expect(drawer.getByText("驱动轮异响")).toBeVisible();
+    expect(drawer.getByRole("link", {name: "办理本车问题"})).toHaveAttribute("href", "/projects/p/issues?vehicle=v");
   });
   describe("批量设置车型", () => {
     const vehicles = [
@@ -431,6 +486,40 @@ describe("主要页面", () => {
         expect.objectContaining({ description: "新问题" }),
       ),
     );
+  });
+  it("上报时可以选车辆，下一次上报默认是项目问题", async () => {
+    project("issues");
+    const select = screen.getByRole("combobox", { name: "上报问题关联车辆" });
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByText("AGV-01", { selector: ".ant-select-item-option-content" }));
+    const input = screen.getByPlaceholderText("遇到什么问题？写一句话，回车上报");
+    fireEvent.change(input, { target: { value: "急停按钮松动" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyUp(input, { key: "Enter" });
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({ description: "急停按钮松动", vehicle_id: "v" }));
+    fireEvent.change(input, { target: { value: "通道需清理" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({ description: "通道需清理", vehicle_id: null })));
+  });
+  it("从车辆进入问题列表时，待办筛选和上报都保留车辆范围", async () => {
+    vi.mocked(useSnapshot).mockReturnValue({ data: { ...snapshot, issues: [
+      ...snapshot.issues,
+      { id: "v-closed", description: "已修好", vehicle_id: "v", is_closed: true },
+      { id: "v-open", description: "插头松动", vehicle_id: "v", is_closed: false },
+    ] }, refresh } as any);
+    const { router } = project("issues?vehicle=v&pending=1");
+    expect(screen.getByRole("heading", { name: "AGV-01 的问题" })).toBeVisible();
+    expect(screen.getAllByText("插头松动").length).toBeGreaterThan(0);
+    expect(screen.queryByText("现场问题")).not.toBeInTheDocument();
+    expect(screen.queryByText("已修好")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(router.state.location.search).toBe("?vehicle=v"));
+    expect(screen.getAllByText("已修好").length).toBeGreaterThan(0);
+    const input = screen.getByPlaceholderText("遇到什么问题？写一句话，回车上报");
+    fireEvent.change(input, { target: { value: "接线磨损" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({ description: "接线磨损", vehicle_id: "v" })));
   });
   it("从首页进入资料待交清单，切回全部会更新网址", async () => {
     const { router } = project("documents?pending=1");

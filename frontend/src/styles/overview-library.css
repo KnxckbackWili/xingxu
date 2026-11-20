@@ -118,10 +118,31 @@
 .overview-visit.visit-on_site { background: var(--agv-success-soft); color: var(--agv-success); }
 .overview-visit.visit-preparing_departure { background: var(--agv-warning-soft); color: var(--agv-warning); }
 a.overview-visit:hover { text-decoration: underline; }
-.overview-project-note { flex: 0 0 100%; min-width: 0; overflow-wrap: anywhere; }
-.overview-project-note strong { margin-right: 4px; font-weight: 500; }
-.overview-project-note > span { color: var(--agv-text); white-space: pre-wrap; }
-.overview-project-note button {
+.overview-project-note { min-width: 0; max-width: 100%; }
+.overview-project-note.has-note {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 4px 10px;
+  border-inline-start: 3px solid var(--agv-primary);
+  border-radius: 0 var(--agv-radius) var(--agv-radius) 0;
+  background: var(--agv-bg-subtle);
+}
+.overview-project-note.is-empty { order: 1; }
+.overview-project-note.is-empty:has(.editing) { flex: 0 0 100%; }
+.overview-project-note strong { color: var(--agv-text-secondary); font-size: 12px; font-weight: 600; }
+.overview-note-value { min-width: 0; }
+.overview-project-note .edit-cell, .overview-project-note .cell-button { min-height: 26px; }
+.overview-project-note .cell-button {
+  padding: 2px 4px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.overview-project-note .placeholder { opacity: 1; font-size: 12px; }
+.overview-note-toggle {
   border: 0;
   padding: 2px 6px;
   background: transparent;
@@ -395,7 +416,9 @@ a.overview-visit:hover { text-decoration: underline; }
   .overview-context { gap: 4px 12px; }
   .overview-status-button, .overview-status-choices button { min-height: 44px; }
   .overview-context a.overview-visit { min-height: 44px; }
-  .overview-project-note button { min-height: 44px; }
+  .overview-project-note .edit-cell, .overview-project-note .cell-button, .overview-note-toggle { min-height: 44px; }
+  .overview-project-note.has-note { grid-template-columns: auto minmax(0, 1fr); }
+  .overview-note-toggle { grid-column: 2; justify-self: start; }
 
   .overview-project-icon {
     width: 30px;
