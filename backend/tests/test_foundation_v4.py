@@ -77,6 +77,21 @@ def test_model_matches_baseline():
     with engine.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn),Base.metadata)==[]
 
+def test_existing_v4_status_column_is_added_once_without_replacing_project(client):
+    from app.db import init_db
+    project = client.post('/api/projects', json={'name': '已有项目', 'vehicle_count': 2}).json()
+    path = '/api/projects/' + project['id']
+    before = client.get(path).json()
+    # Model the previous v4 schema in the dedicated test database.
+    with engine.begin() as connection:
+        connection.exec_driver_sql('ALTER TABLE projects DROP COLUMN status_label')
+    init_db()
+    after = client.get(path).json()
+    assert after == before and after['project']['status_label'] == ''
+    assert client.patch(path, json={'status_label': {'from': '', 'to': '现场联调'}}).status_code == 200
+    init_db()
+    assert client.get(path).json()['project']['status_label'] == '现场联调'
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

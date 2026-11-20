@@ -31,6 +31,7 @@ class Project(Record, Base):
     contract_no = Column(String(200), nullable=False, default='')
     customer = Column(String(200), nullable=False, default='')
     note = Column(Text, nullable=False, default='')
+    status_label = Column(String(40), nullable=False, default='', server_default='')
     is_closed = Column(Boolean, nullable=False, default=False)
     rev = Column(Integer, nullable=False, default=1)
     vehicle_document_rules = Column(JSON, nullable=False, default=list)

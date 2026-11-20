@@ -30,11 +30,13 @@ import {
   uuid,
   type Kind,
   type OverviewProject,
+  type Project,
   type Row,
 } from "../api/types";
 import { useSnapshot } from "../sync/useSnapshot";
 import { EmptyState, Loading, PageTitle } from "../components/Shared";
 import ProjectTrash from "../components/ProjectTrash";
+import { ProjectStatusButton, ProjectStatusEditor } from "../components/ProjectStatus";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
@@ -194,22 +196,25 @@ function ProjectContext({ project }: { project: OverviewProject }) {
   </div>;
 }
 
-function ProjectSummary({ project }: { project: OverviewProject }) {
+function ProjectSummary({ project, onEditStatus }: { project: OverviewProject; onEditStatus: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
   const detailId = `project-details-${project.id}`;
   return (
     <article className="overview-project" aria-label={project.name}>
       <div className="overview-line">
-        <Link className="overview-project-link" aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
-          <span className="overview-project-icon"><FolderOpenOutlined /></span>
-          <span className="overview-identity">
-            <strong>{project.name}<ArrowRightOutlined /></strong>
-            {(project.customer || project.contract_no) && (
-              <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
-            )}
-          </span>
-        </Link>
+        <div className="overview-project-heading">
+          <Link className="overview-project-link" aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
+            <span className="overview-project-icon"><FolderOpenOutlined /></span>
+            <span className="overview-identity">
+              <strong>{project.name}<ArrowRightOutlined /></strong>
+              {(project.customer || project.contract_no) && (
+                <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
+              )}
+            </span>
+          </Link>
+          <ProjectStatusButton project={project} onEdit={onEditStatus} />
+        </div>
         <ProjectContext project={project} />
         <div className="overview-metrics">
           {kinds.map(kind => {
@@ -266,12 +271,19 @@ function ProjectSummary({ project }: { project: OverviewProject }) {
 }
 
 export default function Home() {
-  const { data, loading, error, refresh } = useSnapshot<{
+  const { data, loading, error, refresh, setData } = useSnapshot<{
     projects: OverviewProject[];
     rev: number;
   }>("/overview");
   const [search, setSearch] = useState(""),
     [trashOpen, setTrashOpen] = useState(false);
+  const [statusProject, setStatusProject] = useState<Project>();
+  const statusSaved = (updated: Project) => {
+    setData(current => current && ({ ...current, projects: current.projects.map(p =>
+      p.id === updated.id && p.rev <= updated.rev ? {...p, status_label: updated.status_label, rev: updated.rev} : p) }));
+    setStatusProject(undefined);
+    void refresh(true);
+  };
   const navigate = useNavigate();
   const query = search.trim().toLowerCase();
   const projects = (data?.projects || []).filter((p) =>
@@ -320,10 +332,11 @@ export default function Home() {
           <div className="overview-list">
             <div className="overview-line overview-labels" aria-hidden="true">
               <span>项目</span>
+              <span>项目状态</span>
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
             </div>
-            {active.map(project => <ProjectSummary key={project.id} project={project} />)}
+            {active.map(project => <ProjectSummary key={project.id} project={project} onEditStatus={() => setStatusProject(project)} />)}
           </div>
         )}
       </section>
@@ -341,12 +354,15 @@ export default function Home() {
                 <div className="overview-closed-list">
                   {closed.map((p) => (
                     <article key={p.id} className="overview-closed-project" aria-label={p.name}>
-                      <Link className="overview-closed-title" to={`/projects/${p.id}/plan`}>
-                        <FolderOpenOutlined />
-                        <span>{p.name}</span>
-                        <Tag>已结束</Tag>
-                        <ArrowRightOutlined />
-                      </Link>
+                      <div className="overview-closed-heading">
+                        <Link className="overview-closed-title" to={`/projects/${p.id}/plan`}>
+                          <FolderOpenOutlined />
+                          <span>{p.name}</span>
+                          <Tag>已结束</Tag>
+                          <ArrowRightOutlined />
+                        </Link>
+                        <ProjectStatusButton project={p} onEdit={() => setStatusProject(p)} />
+                      </div>
                       <ProjectContext project={p} />
                     </article>
                   ))}
@@ -356,6 +372,8 @@ export default function Home() {
           ]}
         />
       )}
+      {statusProject && <ProjectStatusEditor key={statusProject.id} project={statusProject}
+        onClose={() => setStatusProject(undefined)} onSaved={statusSaved} />}
       <Drawer title="项目回收站" open={trashOpen} onClose={() => setTrashOpen(false)} width={640} destroyOnClose>
         <ProjectTrash onRestored={() => refresh(true)} />
       </Drawer>

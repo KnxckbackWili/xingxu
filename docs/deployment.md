@@ -22,6 +22,8 @@
 
 ## 未发布预览库的事务配置升级
 
+项目状态随服务启动自动升级。已在 4.0 基线的 SQLite 和 PostgreSQL 库首次启动新版时会为项目增加可选填的状态栏，原有项目的状态文字默认为空。升级后可在项目总览填写。
+
 已使用 `i0c0000000001` 的旧 v4 SQLite 预览库，需要在停止服务后运行 `backend/.venv/bin/python backend/scripts/upgrade_template_transactions.py --database <数据库绝对路径>`。脚本先使用 SQLite backup 创建副本，再增加事务配置和模板文件库字段、将旧模板整理为分类与事务；保留原行标识及已有项目记录。重复执行不会重复生成配置。脚本仅用于这份未发布基线的 SQLite 库，不替代 PostgreSQL 生产迁移。
 
 进退场功能的已有 SQLite 预览库升级使用 `backend/.venv/bin/python backend/scripts/upgrade_site_visits.py --database <数据库绝对路径>`，同样需要先停止服务。脚本先备份，再补充进场批次、事务和点检表；保留现有业务记录及迁移版本，可重复执行。新安装直接使用完整基线。

@@ -32,6 +32,33 @@ def patch(client, pid, kind, rid, field, old, new):
     return client.patch(f'/api/projects/{pid}/{kind}/{rid}', json={field: {'from': old, 'to': new}})
 
 
+def test_project_status_shared_across_overview_and_snapshot(client, employee_client):
+    label = '🚚' * 40
+    pid = project(client, status_label='  ' + label + ' ')
+    path = f'/api/projects/{pid}'
+    first = client.get('/api/overview')
+    assert next(row for row in first.json()['projects'] if row['id'] == pid)['status_label'] == label
+
+    saved = employee_client.patch(path, json={'status_label': {'from': label, 'to': '  客户排期中  '}})
+    assert saved.status_code == 200 and saved.json()['status_label'] == '客户排期中'
+    assert saved.json()['is_closed'] is False
+    overview = client.get('/api/overview', headers={'If-None-Match': first.headers['etag']})
+    assert overview.status_code == 200
+    assert next(row for row in overview.json()['projects'] if row['id'] == pid)['status_label'] == '客户排期中'
+    conflict = client.patch(path, json={'status_label': {'from': label, 'to': '调试中'}})
+    assert conflict.status_code == 409 and conflict.json()['detail']['current'] == '客户排期中'
+    history = client.get('/api/history', params={'project_id': pid}).json()
+    assert any(row['field'] == 'status_label' and row['old_value'] == label and
+               row['new_value'] == '客户排期中' and row['user_name'] == '测试员工' for row in history)
+
+    closed = client.patch(path, json={'is_closed': True})
+    assert closed.json()['status_label'] == '客户排期中'
+    cleared = client.patch(path, json={'status_label': {'from': '客户排期中', 'to': '  '}})
+    assert cleared.json()['is_closed'] and snapshot(client, pid)['project']['status_label'] == ''
+    assert client.post('/api/projects', json={'name': '超长', 'status_label': label + '!'}).status_code == 422
+    assert client.patch(path, json={'status_label': {'from': '', 'to': label + '!'}}).status_code == 422
+
+
 @pytest.mark.parametrize('kind,fields,key', [
     ('steps', {'name': '安装'}, 'name'),
     ('vehicles', {'vehicle_no': 'V001'}, 'vehicle_no'),

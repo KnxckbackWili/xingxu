@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
+import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./Home";
 import ProjectPage from "./Project";
@@ -191,6 +192,45 @@ describe("主要页面", () => {
     expect(row).toHaveTextContent("车辆 4 台");
     expect(row).not.toHaveTextContent("车辆环节办齐");
     expect(row).not.toHaveTextContent("项目备注");
+  });
+  describe("在项目总览编辑状态", () => {
+    const setup = (status: string, closed = false) => {
+      const p = {...snapshot.project, status_label: status, is_closed: closed, rev: 1, totals: {}, gaps: {}};
+      vi.mocked(useSnapshot).mockReturnValue({data: {projects: [p]}, setData: vi.fn(), refresh} as any);
+      render(<ConfigProvider theme={{token: {motion: false}}}><MemoryRouter><Home /></MemoryRouter></ConfigProvider>);
+      if (closed) fireEvent.click(screen.getByRole("button", {name: /已结束 · 1 个项目/}));
+      fireEvent.click(screen.getByRole("button", {name: /测试项目的项目状态/}));
+      return within(screen.getByRole("dialog", {name: "项目状态 · 测试项目"}));
+    };
+    it("可以从常用状态中选取，也可以取消后重新填写自定义状态", async () => {
+      let editor = setup("");
+      const input = editor.getByRole("textbox", {name: "项目状态"});
+      fireEvent.click(editor.getByRole("button", {name: "现场实施"}));
+      expect(input).toHaveValue("现场实施");
+      fireEvent.click(editor.getByRole("button", {name: /取\s*消/}));
+      expect(patch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", {name: "测试项目的项目状态，未设置"}));
+      editor = within(screen.getByRole("dialog"));
+      const custom = editor.getByRole("textbox", {name: "项目状态"});
+      fireEvent.change(custom, {target: {value: "车".repeat(41)}});
+      expect(editor.getByRole("button", {name: "保存状态"})).toBeDisabled();
+      fireEvent.change(custom, {target: {value: " 等甲方确认入场 "}});
+      fireEvent.click(editor.getByRole("button", {name: "保存状态"}));
+      await waitFor(() => expect(patch).toHaveBeenCalledExactlyOnceWith("/projects/p", {status_label: {from: "", to: "等甲方确认入场"}}));
+      await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
+    });
+    it("已结束项目可清空状态，遇到并发修改先展示同事的修改值", async () => {
+      vi.mocked(patch).mockRejectedValueOnce(new ApiError(409, {
+        field: "status_label", current: "复核中", changed_by: "李工",
+      }));
+      const editor = setup("待验收", true);
+      fireEvent.change(editor.getByRole("textbox", {name: "项目状态"}), {target: {value: ""}});
+      fireEvent.click(editor.getByRole("button", {name: "保存状态"}));
+      await waitFor(() => expect(editor.getByText(/李工刚将项目状态改为「复核中」/)).toBeVisible());
+      expect(editor.getByRole("textbox", {name: "项目状态"})).toHaveValue("");
+      fireEvent.click(editor.getByRole("button", {name: "保存我的状态"}));
+      await waitFor(() => expect(patch).toHaveBeenNthCalledWith(2, "/projects/p", {status_label: {from: "复核中", to: ""}}));
+    });
   });
   it("车辆页显示环节并可新增车辆", async () => {
     project("vehicles");

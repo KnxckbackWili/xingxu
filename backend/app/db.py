@@ -291,6 +291,11 @@ def _init_db():
         _backup_before_migrate()
         _set_aside_old_database()
     _alembic_sync_schema()
+    # Existing v4 databases already carry the same unreleased baseline revision.
+    # init_db holds the cross-worker initialization lock on both supported engines.
+    with engine.begin() as connection:
+        if 'status_label' not in {col['name'] for col in inspect(connection).get_columns('projects')}:
+            connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN status_label VARCHAR(40) NOT NULL DEFAULT ''")
     from app.seed.seed_data import seed_all
     with SessionLocal() as db:
         for old in carried:

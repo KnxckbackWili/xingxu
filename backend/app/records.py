@@ -15,7 +15,8 @@ from app.time_utils import utcnow
 KIND_MODELS = {'steps': ProjectStep, 'vehicles': Vehicle, 'vehicle-records': VehicleRecord,
                'work': WorkItem, 'issues': Issue, 'documents': Document, 'items': Item}
 FIELDS = {
-    'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注', 'is_closed': '已结束'},
+    'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注',
+                 'status_label': '项目状态', 'is_closed': '已结束'},
     'steps': {'name': '逐车事务', 'chapter': '分类', 'note': '说明', 'sort_order': '顺序'},
     'vehicles': {'vehicle_no': '车辆编号', 'fleet_no': '车号', 'model': '型号', 'config_no': '配置号',
                  'commissioning_note': '调车时间记录', 'note': '备注', 'sort_order': '顺序'},
@@ -141,7 +142,7 @@ def validate_values(kind, values, *, create=False):
                 raise HTTPException(422, '文本栏目必须填写文字')
             value = value.strip()
             limit = (10000 if key in {'content', 'description', 'resolution', 'note', 'commissioning_note'}
-                     else {'chapter': 500, 'recorded_by_name': 100, 'unit': 50}.get(key, 200))
+                     else {'chapter': 500, 'recorded_by_name': 100, 'unit': 50, 'status_label': 40}.get(key, 200))
             if len(value) > limit:
                 raise HTTPException(422, f'{FIELDS[kind][key]}不能超过 {limit} 字')
             if key in REQUIRED.get(kind, set()) and not value:
