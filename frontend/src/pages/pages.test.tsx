@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -296,7 +297,7 @@ describe("主要页面", () => {
       screen.getAllByRole("button", { name: "AGV-01 到货" }).length,
     ).toBeGreaterThan(0);
   });
-  it("车辆台账直接展示本车问题和既有记录，详情按车辆查看", async () => {
+  it("车辆台账展示本车全部问题，历史记录在车辆详情中查看", async () => {
     const fixture = {...snapshot,
       vehicles: [...snapshot.vehicles, {id: "v2", vehicle_no: "AGV-02"}, {id: "v3", vehicle_no: "AGV-03"}],
       issues: [
@@ -305,7 +306,7 @@ describe("主要页面", () => {
         {id: "open", vehicle_id: "v", description: "充电插头松动", is_closed: false},
         {id: "open-2", vehicle_id: "v", description: "货架定位偏移", is_closed: false},
         {id: "open-3", vehicle_id: "v", description: "安全触边松动", is_closed: false},
-        {id: "other", vehicle_id: "v2", description: "右轮挡板变形", is_closed: false},
+        {id: "other", vehicle_id: "v2", description: "右轮挡板变形", is_closed: true},
         {id: "unlinked", description: "等待场地通电", is_closed: false},
       ],
       vehicle_records: [
@@ -313,17 +314,20 @@ describe("主要页面", () => {
         {id: "prior-fault", vehicle_id: "v", category: "故障", content: "右后光电传感器失灵", recorded_on: "2026-01-01"},
         {id: "prior-record", vehicle_id: "v", category: "其他", content: "皮带曾打滑", recorded_on: "2025-12-31"},
         {id: "note", vehicle_id: "v", category: "其他", content: "已更换电池接头", recorded_on: "2026-01-03"},
+        {id: "log-only", vehicle_id: "v3", category: "维修", content: "更换电源线", recorded_on: "2026-01-03"},
       ]};
     vi.mocked(useSnapshot).mockReturnValue({data: fixture, refresh} as any);
-    project("vehicles");
+    const {router} = project("vehicles");
     const row = within(screen.getByRole("row", {name: /AGV-01/}));
     const carIssues = fixture.issues.filter(i => i.vehicle_id === "v");
     for (const item of carIssues) expect(row.getByText(item.description)).toBeVisible();
-    for (const record of fixture.vehicle_records) expect(row.getByText(record.content)).toBeVisible();
+    for (const record of fixture.vehicle_records) expect(screen.queryByText(record.content)).not.toBeInTheDocument();
     expect(row.queryByText("右轮挡板变形")).not.toBeInTheDocument();
     expect(row.queryByText("等待场地通电")).not.toBeInTheDocument();
     expect(screen.getByRole("link", {name: "未关联车辆的待处理问题 · 1 项"})).toHaveAttribute("href", "/projects/p/issues?vehicle=unlinked&pending=1");
-    fireEvent.click(screen.getByRole("button", {name: "有问题或记录 · 2 台"}));
+    expect(screen.getByRole("row", {name: /AGV-03/})).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "有问题 · 2 台"}));
+    await waitFor(() => expect(router.state.location.search).toContain("activity=1"));
     expect(screen.queryByRole("row", {name: /AGV-03/})).toBeNull();
     expect(screen.getByRole("row", {name: /AGV-02/})).toBeVisible();
     const card = screen.getAllByRole("article").find(card => within(card).queryByRole("button", {name: "AGV-01"}))!;
@@ -332,7 +336,54 @@ describe("主要页面", () => {
     const drawer = within(await screen.findByRole("dialog", {name: /AGV-01/}));
     expect(drawer.getByText("充电插头松动")).toBeVisible();
     expect(drawer.getByText("驱动轮异响")).toBeVisible();
+    for (const record of fixture.vehicle_records.filter(r => r.vehicle_id === "v")) {
+      expect(drawer.getAllByText(record.content)[0]).toBeVisible();
+    }
+    expect(drawer.queryByText("更换电源线")).not.toBeInTheDocument();
     expect(drawer.getByRole("link", {name: "办理本车问题"})).toHaveAttribute("href", "/projects/p/issues?vehicle=v");
+  });
+  it("在台账和车辆详情中直接关闭指定问题，失败可重试", async () => {
+    const first = {id: "wheel", vehicle_id: "v", description: "驱动轮异响", is_closed: false};
+    const second = {id: "sensor", vehicle_id: "v", description: "传感器偏移", is_closed: false};
+    const data = {...snapshot, issues: [first, second]};
+    vi.mocked(useSnapshot).mockImplementation(function useProjectFixture() {
+      const [current, setData] = useState(data);
+      return {data: current, setData, refresh, loading: false, error: ""} as any;
+    });
+    const closedFirst = {...first, is_closed: true};
+    let finishRequest!: (value: typeof closedFirst) => void;
+    const saving = new Promise<typeof closedFirst>(resolve => { finishRequest = resolve; });
+    vi.mocked(patch).mockRejectedValueOnce(new Error("网络中断")).mockReturnValueOnce(saving)
+      .mockResolvedValueOnce({...second, is_closed: true});
+    const {router} = project("vehicles?activity=1");
+    const row = within(screen.getByRole("row", {name: /AGV-01/}));
+    const entry = (scope: ReturnType<typeof within>, description: string) =>
+      within(scope.getByText(description).closest("li")!);
+    const close = {name: "关闭问题"};
+    const wheel = entry(row, first.description);
+    fireEvent.click(wheel.getByRole("button", close));
+    expect(await wheel.findByRole("alert")).toHaveTextContent("网络中断");
+    expect(wheel.getByText("待处理")).toBeVisible();
+    const retry = wheel.getByRole("button", close);
+    fireEvent.click(retry);
+    expect(retry).toBeDisabled();
+    fireEvent.click(retry);
+    expect(patch).toHaveBeenCalledTimes(2);
+    const change = {is_closed: {from: false, to: true}};
+    expect(patch).toHaveBeenNthCalledWith(2, "/projects/p/issues/wheel", change);
+    await act(async () => finishRequest(closedFirst));
+    expect(wheel.getByText("已关闭")).toBeVisible();
+    expect(wheel.queryByRole("button", close)).toBeNull();
+    expect(row.getByText(/待处理 1 项/)).toBeVisible();
+    fireEvent.click(row.getByRole("button", {name: "AGV-01"}));
+    const drawer = within(await screen.findByRole("dialog", {name: /AGV-01/}));
+    expect(entry(drawer, first.description).queryByRole("button", close)).toBeNull();
+    const sensor = entry(drawer, second.description);
+    fireEvent.click(sensor.getByRole("button", close));
+    expect(await sensor.findByText("已关闭")).toBeVisible();
+    expect(patch).toHaveBeenNthCalledWith(3, "/projects/p/issues/sensor", change);
+    expect(row.queryByRole("button", close)).toBeNull();
+    expect(router.state.location.pathname + router.state.location.search).toBe("/projects/p/vehicles?activity=1");
   });
   it("空白车辆也可原地添加问题，保存失败保留内容并使用同一编号重试", async () => {
     vi.mocked(post).mockRejectedValueOnce(new Error("连接中断")).mockResolvedValueOnce({

@@ -35,7 +35,12 @@ export function vehicleActivityById(issues: Row[], records: Row[]) {
   return index;
 }
 
-function IssueList({issues}: {issues: Row[]}) {
+export type VehicleIssueClosing = {
+  close: (id: string) => void;
+  states: Record<string, {saving?: boolean; error?: string} | undefined>;
+};
+
+function IssueList({issues, closing}: {issues: Row[]; closing: VehicleIssueClosing}) {
   if (!issues.length) return null;
   return <ul className="vehicle-entries" aria-label="问题列表">{issues.map(issue =>
     <li key={issue.id}>
@@ -43,16 +48,22 @@ function IssueList({issues}: {issues: Row[]}) {
       <div className="vehicle-entry-content"><span>{issue.description}</span>
         {issue.resolution?.trim() && <small>处理结果 · {issue.resolution}</small>}
       </div>
+      {!issue.is_closed && <button type="button" className="vehicle-close-issue" aria-label="关闭问题"
+        disabled={closing.states[issue.id]?.saving} onClick={() => closing.close(issue.id)}>
+        {closing.states[issue.id]?.saving ? "关闭中…" : "关闭问题"}
+      </button>}
+      {!issue.is_closed && closing.states[issue.id]?.error && <span role="alert" className="vehicle-close-error">
+        {closing.states[issue.id]?.error}
+      </span>}
     </li>
   )}</ul>;
 }
 
-export function VehicleActivityList({vehicleNo, activity, onOpen, onAdd, children}: {
-  vehicleNo: string; activity?: VehicleActivity; onOpen: () => void; onAdd: () => void; children?: ReactNode;
+export function VehicleActivityList({vehicleNo, activity, onAdd, closing, children}: {
+  vehicleNo: string; activity?: VehicleActivity; onAdd: () => void; closing: VehicleIssueClosing; children?: ReactNode;
 }) {
   const issues = activity?.issues ?? [];
-  const records = activity?.records ?? [];
-  return <section className="vehicle-activity-list" aria-label={`${vehicleNo} 的问题与记录`}>
+  return <section className="vehicle-activity-list" aria-label={`${vehicleNo} 的问题`}>
     <div className="vehicle-activity-actions">
       {issues.length > 0 && <strong>问题 {issues.length} 项{activity?.open ? ` · 待处理 ${activity.open} 项` : ""}</strong>}
       {!children && <button type="button" className="vehicle-add-issue" aria-label={`给 ${vehicleNo} 添加问题`} onClick={onAdd}>
@@ -60,29 +71,18 @@ export function VehicleActivityList({vehicleNo, activity, onOpen, onAdd, childre
       </button>}
     </div>
     {children}
-    <IssueList issues={issues} />
-    {records.length > 0 && <>
-      <div className="vehicle-records-heading"><strong>车辆记录 {records.length} 条</strong>
-        <button type="button" onClick={onOpen}>查看记录详情</button>
-      </div>
-      <ul className="vehicle-entries" aria-label="车辆记录列表">{records.map(record =>
-        <li key={record.id}>
-          <span className="vehicle-entry-tag">{record.category || "其他"}</span>
-          <div className="vehicle-entry-content">{record.content}</div>
-        </li>
-      )}</ul>
-    </>}
+    <IssueList issues={issues} closing={closing} />
   </section>;
 }
 
-export function VehicleIssues({activity, issuePath, onNavigate, children}: {
-  activity?: VehicleActivity; issuePath: string; onNavigate: () => void; children: ReactNode;
+export function VehicleIssues({activity, issuePath, onNavigate, closing, children}: {
+  activity?: VehicleActivity; issuePath: string; onNavigate: () => void; closing: VehicleIssueClosing; children: ReactNode;
 }) {
   const issues = activity?.issues ?? [];
   return <section className="vehicle-issue-section" aria-label="本车问题">
     <div className="vehicle-issue-heading"><h3>本车问题 <small>{issues.length} 项</small></h3>
       <Link to={issuePath} onClick={onNavigate}>办理本车问题</Link></div>
     {children}
-    <IssueList issues={issues} />
+    <IssueList issues={issues} closing={closing} />
   </section>;
 }

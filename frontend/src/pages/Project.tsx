@@ -28,7 +28,7 @@ import {
   DownOutlined,
   CheckOutlined,
 } from "@ant-design/icons";
-import { api, download } from "../api/client";
+import { api, ApiError, download } from "../api/client";
 import { patch, post, put, remove } from "../api/client";
 import {
   kinds,
@@ -62,7 +62,7 @@ import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import VehicleBatchModel from "../components/VehicleBatchModel";
-import { VehicleIssues, vehicleActivityById } from "../components/VehicleActivity";
+import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
 import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
@@ -92,6 +92,8 @@ export default function ProjectPage({ user }: { user: User }) {
     [types, setTypes] = useState<Row[]>([]),
     [manageSteps, setManageSteps] = useState(false);
   const [vehicleTools, setVehicleTools] = useState(false);
+  const closingIssues = useRef(new Set<string>());
+  const [issueCloseStates, setIssueCloseStates] = useState<VehicleIssueClosing["states"]>({});
   const [editingProject, setEditingProject] = useState(false);
   const projectEditor = useRef<HTMLDivElement>(null);
   const projectEdits = useRef(new Set<Promise<void>>());
@@ -117,6 +119,7 @@ export default function ProjectPage({ user }: { user: User }) {
     setVehicleSearch("");
     setVehicleTools(false);
     setIssue(undefined);
+    setIssueCloseStates({});
   }, [id]);
   if (loading || !data) return <Loading error={error} />;
   const d = data;
@@ -155,6 +158,32 @@ export default function ProjectPage({ user }: { user: User }) {
     });
     await refresh(true);
   };
+  const closeVehicleIssue = async (issueId: string) => {
+    if (closingIssues.current.has(issueId)) return;
+    closingIssues.current.add(issueId);
+    setIssueCloseStates(states => ({ ...states, [issueId]: {saving: true} }));
+    try {
+      if (!navigator.onLine) throw new Error("网络已断开，联网后可重新关闭问题。");
+      const updated: Row = await patch(`${base}/issues/${issueId}`, {is_closed: {from: false, to: true}});
+      setData(current => {
+        if (current?.project.id !== id) return current;
+        return { ...current, issues: current.issues.map(row =>
+          row.id === updated.id && !(row.updated_at > updated.updated_at) ? { ...row, ...updated } : row) };
+      });
+      await refresh(true);
+      setIssueCloseStates(states => {
+        const next = { ...states };
+        delete next[issueId];
+        return next;
+      });
+    } catch (failure) {
+      setIssueCloseStates(states => ({ ...states, [issueId]: {error: (failure as Error).message} }));
+      if (failure instanceof ApiError && (failure.status === 404 || failure.status === 409)) await refresh(true);
+    } finally {
+      closingIssues.current.delete(issueId);
+    }
+  };
+  const issueClosing: VehicleIssueClosing = { close: closeVehicleIssue, states: issueCloseStates };
   const del = async (k: string, row: Row) => {
     try {
       await remove(`${base}/${k}/${row.id}`);
@@ -213,11 +242,12 @@ export default function ProjectPage({ user }: { user: User }) {
   const visitLinks = (row: Row) => batch && <VehicleVisitLinks vehicle={row} batch={batch} search={params} />;
   const vehicleTerm = vehicleSearch.trim().toLowerCase();
   const unlinkedIssues = kind === "vehicles" ? d.issues.filter(row => !row.vehicle_id && !row.is_closed).length : 0;
-  const onlyActivity = params.get("activity") === "1";
-  const vehiclesWithActivity = vehicleActivity ? d.vehicles.filter(v => vehicleActivity.has(v.id)).length : 0;
+  const onlyWithIssues = params.get("activity") === "1";
+  const hasIssues = (vehicle: Row) => Boolean(vehicleActivity?.get(vehicle.id)?.issues.length);
+  const vehiclesWithIssues = vehicleActivity ? d.vehicles.filter(hasIssues).length : 0;
   const vehicleRows = kind === "vehicles" ? d.vehicles.filter(row =>
     (!vehicleTerm || [row.vehicle_no, row.fleet_no, row.model].some(value => String(value || "").toLowerCase().includes(vehicleTerm)))
-    && (!onlyActivity || vehicleActivity?.has(row.id))
+    && (!onlyWithIssues || hasIssues(row))
     && (!only || incomplete(row) || (batch?.visit?.status !== "departed" && batch?.byVehicle.get(row.id)?.some(task => !task.done)))
   ) : [];
   const titleCols: Column[] = [
@@ -226,9 +256,9 @@ export default function ProjectPage({ user }: { user: User }) {
       title: "车辆编号",
       render: vehicleRecordLink,
     },
-    { key: "activity", title: "问题与记录",
-      render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)}
-        onOpen={() => setVehicle(row)} onSave={(description, newId) => addVehicleIssue(row.id, description, newId)} />,
+    { key: "activity", title: "车辆问题",
+      render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)} closing={issueClosing}
+        onSave={(description, newId) => addVehicleIssue(row.id, description, newId)} />,
     },
     ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
     { key: "fleet_no", title: "车号" },
@@ -381,13 +411,13 @@ export default function ProjectPage({ user }: { user: User }) {
               <Button type="text" aria-expanded={vehicleTools} aria-controls="vehicle-tools"
                 onClick={() => setVehicleTools(open => !open)}>车辆工具 <DownOutlined /></Button>
             </div>
-            {(vehiclesWithActivity > 0 || onlyActivity || unlinkedIssues > 0) && <div className="vehicle-activity-tools">
-              {(vehiclesWithActivity > 0 || onlyActivity) && <Button size="small" aria-pressed={onlyActivity}
-                type={onlyActivity ? "primary" : "default"} onClick={() => setParams(current => {
+            {(vehiclesWithIssues > 0 || onlyWithIssues || unlinkedIssues > 0) && <div className="vehicle-activity-tools">
+              {(vehiclesWithIssues > 0 || onlyWithIssues) && <Button size="small" aria-pressed={onlyWithIssues}
+                type={onlyWithIssues ? "primary" : "default"} onClick={() => setParams(current => {
                   const next = new URLSearchParams(current);
-                  if (onlyActivity) next.delete("activity"); else next.set("activity", "1");
+                  if (onlyWithIssues) next.delete("activity"); else next.set("activity", "1");
                   return next;
-                })}>有问题或记录 · {vehiclesWithActivity} 台</Button>}
+                })}>有问题 · {vehiclesWithIssues} 台</Button>}
               {unlinkedIssues > 0 && <Link to={`${base}/issues?vehicle=unlinked&pending=1`}>
                 未关联车辆的待处理问题 · {unlinkedIssues} 项</Link>}
             </div>}
@@ -434,7 +464,7 @@ export default function ProjectPage({ user }: { user: User }) {
               }
               addPlaceholder="输入车辆编号，按回车新增一台车"
               empty={
-                vehicleTerm || onlyActivity ? "没有匹配的车辆" : only ? "当前没有待办车辆" : "还没有车辆，从下方输入编号添加"
+                vehicleTerm || onlyWithIssues ? "没有匹配的车辆" : only ? "当前没有待办车辆" : "还没有车辆，从下方输入编号添加"
               }
             />
             {d.steps.length > 0 && <div className="bulk-actions">
@@ -619,7 +649,7 @@ export default function ProjectPage({ user }: { user: User }) {
                 }
               />
             </div>
-            <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)}
+            <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)} closing={issueClosing}
               issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)}>
               <VehicleIssueEntry key={activeVehicle.id} vehicleNo={activeVehicle.vehicle_no}
                 onSave={(description, newId) => addVehicleIssue(activeVehicle.id, description, newId)} />

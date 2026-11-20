@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "antd";
 import { uuid } from "../api/types";
-import { VehicleActivityList, type VehicleActivity } from "./VehicleActivity";
+import { VehicleActivityList, type VehicleActivity, type VehicleIssueClosing } from "./VehicleActivity";
 
 type SaveIssue = (description: string, id: string) => Promise<void>;
 
@@ -51,14 +51,14 @@ export function VehicleIssueEntry({ vehicleNo, onSave, onFinish }: {
   </form>;
 }
 
-export function VehicleActivityCell({ vehicleNo, activity, onOpen, onSave }: {
+export function VehicleActivityCell({ vehicleNo, activity, closing, onSave }: {
   vehicleNo: string;
   activity?: VehicleActivity;
-  onOpen: () => void;
+  closing: VehicleIssueClosing;
   onSave: SaveIssue;
 }) {
   const [writing, setWriting] = useState(false);
-  return <VehicleActivityList vehicleNo={vehicleNo} activity={activity} onOpen={onOpen} onAdd={() => setWriting(true)}>
+  return <VehicleActivityList vehicleNo={vehicleNo} activity={activity} closing={closing} onAdd={() => setWriting(true)}>
     {writing && <VehicleIssueEntry vehicleNo={vehicleNo} onSave={onSave} onFinish={() => setWriting(false)} />}
   </VehicleActivityList>;
 }
