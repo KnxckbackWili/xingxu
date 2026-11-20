@@ -20,6 +20,7 @@ import {
   Modal,
   theme as antdTheme,
   message,
+  type ThemeConfig,
 } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
@@ -35,6 +36,8 @@ import {
   MenuOutlined,
   ArrowLeftOutlined,
   ArrowRightOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
 } from "@ant-design/icons";
 import { api, post, put } from "./api/client";
 import type { User } from "./api/types";
@@ -45,6 +48,30 @@ import { Templates, TemplateEditor, VehicleTypes } from "./pages/Templates";
 import History from "./pages/History";
 import Settings from "./pages/Settings";
 import { Loading } from "./components/Shared";
+const loginTheme: ThemeConfig = {
+  algorithm: antdTheme.darkAlgorithm,
+  token: {
+    colorText: "var(--agv-login-text)",
+    colorTextPlaceholder: "var(--agv-login-muted)",
+    controlHeightLG: 48,
+  },
+  components: {
+    Form: { labelColor: "var(--agv-login-text)" },
+    Input: {
+      colorBgContainer: "var(--agv-login-field)",
+      colorBorder: "var(--agv-login-border)",
+      hoverBorderColor: "var(--agv-login-muted)",
+      activeBorderColor: "var(--agv-login-text)",
+      activeShadow: "0 0 0 1px var(--agv-login-text)",
+    },
+    Button: {
+      colorPrimary: "var(--agv-login-text)",
+      colorPrimaryHover: "var(--agv-login-action-hover)",
+      colorPrimaryActive: "var(--agv-login-action-hover)",
+      primaryColor: "var(--agv-login-bg)",
+    },
+  },
+};
 type SessionView = {
   user?: User; checking: boolean; dark: boolean;
   setDark: Dispatch<SetStateAction<boolean>>;
@@ -56,7 +83,7 @@ function SessionRoutes() {
   return session.checking ? <Loading /> : session.user ? <Shell
     user={session.user} dark={session.dark} setDark={session.setDark}
     onLogout={() => session.setUser(undefined)}
-  /> : <Login onLogin={session.setUser} />;
+  /> : <ConfigProvider theme={loginTheme}><Login onLogin={session.setUser} /></ConfigProvider>;
 }
 // A data router lets editors block in-app Back/Forward as well as link navigation.
 const appRouter = createBrowserRouter([{ path: "*", element: <SessionRoutes /> }]);
@@ -105,24 +132,22 @@ export default function App() {
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  useEffect(() => {
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeColor) return;
+    const previous = themeColor.content;
+    themeColor.content = getComputedStyle(document.documentElement).getPropertyValue("--agv-login-bg").trim();
+    return () => { themeColor.content = previous; };
+  }, []);
   return (
-    <div className="login-page">
-      <section className="login-intro">
-        <div className="brand">
-          <span className="brand-symbol">序</span>
-          <strong>
-            行序<span>XINGXU</span>
-          </strong>
-        </div>
-        <div>
-          <h1>AGV 项目工作台</h1>
-          <p>现场事务、车辆点检与交付资料</p>
-        </div>
-      </section>
-      <section className="login-panel">
+    <main className="login-page">
+      <div className="login-intro">
+        <img className="login-logo" src="/brand/hcgz-white.svg" alt="HCGZ 杭叉国自智能" />
+      </div>
+      <section className="login-panel" aria-labelledby="login-title">
         <div className="login-form">
-          <h2>登录行序</h2>
-          <p className="muted">使用团队账号进入项目工作台</p>
+          <h1 id="login-title">登录行序</h1>
+          <p className="login-description">使用团队账号进入 AGV 项目工作台</p>
           <Form
             layout="vertical"
             requiredMark={false}
@@ -158,6 +183,11 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
             >
               <Input.Password
                 autoComplete="current-password"
+                iconRender={visible => (
+                  <button type="button" aria-label={visible ? "隐藏密码" : "显示密码"}>
+                    {visible ? <EyeOutlined aria-hidden /> : <EyeInvisibleOutlined aria-hidden />}
+                  </button>
+                )}
                 placeholder="输入密码"
                 size="large"
               />
@@ -176,7 +206,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <p className="login-help">需要账号或忘记密码？请联系系统管理员。</p>
         </div>
       </section>
-    </div>
+    </main>
   );
 }
 function Shell({
