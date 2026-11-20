@@ -4,7 +4,7 @@ import { DownOutlined, PlusOutlined } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
 import type { Project } from "../api/types";
 
-const suggestions = ["进场准备", "现场实施", "等待现场条件", "待验收"];
+const suggestions = ["未进场", "调试", "联调", "试运行", "验收", "验收盖章", "售后"];
 
 export function ProjectStatusButton({ project, onEdit }: { project: Project; onEdit: () => void }) {
   const value = project.status_label || "";

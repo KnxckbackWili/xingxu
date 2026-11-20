@@ -205,8 +205,12 @@ describe("主要页面", () => {
     it("可以从常用状态中选取，也可以取消后重新填写自定义状态", async () => {
       let editor = setup("");
       const input = editor.getByRole("textbox", {name: "项目状态"});
-      fireEvent.click(editor.getByRole("button", {name: "现场实施"}));
-      expect(input).toHaveValue("现场实施");
+      const choices = within(editor.getByRole("group", {name: "常用状态"}));
+      expect(choices.getAllByRole("button").map(button => button.textContent)).toEqual([
+        "未进场", "调试", "联调", "试运行", "验收", "验收盖章", "售后",
+      ]);
+      fireEvent.click(choices.getByRole("button", {name: "验收盖章"}));
+      expect(input).toHaveValue("验收盖章");
       fireEvent.click(editor.getByRole("button", {name: /取\s*消/}));
       expect(patch).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", {name: "测试项目的项目状态，未设置"}));
