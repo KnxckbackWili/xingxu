@@ -92,6 +92,33 @@ def test_existing_v4_status_column_is_added_once_without_replacing_project(clien
     init_db()
     assert client.get(path).json()['project']['status_label'] == '现场联调'
 
+def test_existing_v4_adds_nullable_amount_without_losing_project_data(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app.db import init_db
+    created = client.post('/api/projects', json={'name': '旧项目', 'vehicle_count': 2,
+                                                'status_label': '验收盖章', 'note': '原有备注'})
+    path = '/api/projects/' + created.json()['id']
+    before = client.get(path).json()
+    with engine.begin() as connection:
+        connection.exec_driver_sql('ALTER TABLE projects DROP COLUMN amount_fen')
+    start = Barrier(2)
+
+    def start_worker():
+        start.wait()
+        init_db()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(start_worker) for _ in range(2)]
+        for worker in workers:
+            worker.result()
+    assert client.get(path).json() == before
+    assert before['project']['amount_fen'] is None
+    assert client.patch(path, json={'amount_fen': {'from': None, 'to': 5_100_000_001}}).status_code == 200
+    init_db()
+    assert client.get(path).json()['project']['amount_fen'] == 5_100_000_001
+
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

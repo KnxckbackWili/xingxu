@@ -294,8 +294,11 @@ def _init_db():
     # Existing v4 databases already carry the same unreleased baseline revision.
     # init_db holds the cross-worker initialization lock on both supported engines.
     with engine.begin() as connection:
-        if 'status_label' not in {col['name'] for col in inspect(connection).get_columns('projects')}:
+        project_columns = {col['name'] for col in inspect(connection).get_columns('projects')}
+        if 'status_label' not in project_columns:
             connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN status_label VARCHAR(40) NOT NULL DEFAULT ''")
+        if 'amount_fen' not in project_columns:
+            connection.exec_driver_sql('ALTER TABLE projects ADD COLUMN amount_fen BIGINT')
     from app.seed.seed_data import seed_all
     with SessionLocal() as db:
         for old in carried:

@@ -41,6 +41,7 @@ def upgrade() -> None:
     sa.Column('customer', sa.String(length=200), nullable=False),
     sa.Column('note', sa.Text(), nullable=False),
     sa.Column('status_label', sa.String(length=40), server_default='', nullable=False),
+    sa.Column('amount_fen', sa.BigInteger(), nullable=True),
     sa.Column('is_closed', sa.Boolean(), nullable=False),
     sa.Column('rev', sa.Integer(), nullable=False),
     sa.Column('vehicle_document_rules', sa.JSON(), nullable=False),

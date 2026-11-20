@@ -1,13 +1,14 @@
 import { useRef, useState, type CSSProperties } from "react";
 import { Alert, Button, Input, Modal } from "antd";
-import { DownOutlined, PlusOutlined } from "@ant-design/icons";
+import { DownOutlined, PlusOutlined, SafetyCertificateFilled } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
 import type { Project } from "../api/types";
 
 const statusTones = new Map([
   ["未进场", "slate"], ["调试", "blue"], ["联调", "violet"], ["试运行", "cyan"],
-  ["验收", "green"], ["验收盖章", "amber"], ["售后", "pink"], ["暂停", "red"],
+  ["验收", "green"], ["验收盖章", "emerald"], ["售后", "pink"], ["暂停", "red"],
 ]);
+export const presetProjectStatuses = Array.from(statusTones.keys());
 
 function customStatusStyle(label: string): CSSProperties {
   let hash = 0;
@@ -23,6 +24,7 @@ export function ProjectStatusButton({ project, onEdit }: { project: Project; onE
     style={tone === "custom" ? customStatusStyle(value) : undefined}
     aria-label={`${project.name}的项目状态，${value || "未设置"}`} title={value || "设置项目状态"} onClick={onEdit}>
     {!value && <PlusOutlined aria-hidden />}
+    {value === "验收盖章" && <SafetyCertificateFilled aria-hidden />}
     <span>{value || "设置状态"}</span>
     {value && <DownOutlined aria-hidden />}
   </button>;

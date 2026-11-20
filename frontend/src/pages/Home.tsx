@@ -23,6 +23,7 @@ import {
   DeleteOutlined,
 } from "@ant-design/icons";
 import { api, patch, post } from "../api/client";
+import { formatYuan, parseYuan } from "../api/money";
 import {
   kinds,
   labels,
@@ -37,7 +38,8 @@ import { useSnapshot } from "../sync/useSnapshot";
 import { EmptyState, Loading, PageTitle } from "../components/Shared";
 import { EditableCell } from "../components/EditableGrid";
 import ProjectTrash from "../components/ProjectTrash";
-import { ProjectStatusButton, ProjectStatusEditor } from "../components/ProjectStatus";
+import { ProjectStatusButton, ProjectStatusEditor, presetProjectStatuses } from "../components/ProjectStatus";
+import { ProjectAmount } from "../components/ProjectAmount";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
@@ -85,11 +87,12 @@ export function ProjectCreate({
         confirmLoading={busy}
         onOk={async () => {
           try {
-            const values = await form.validateFields();
+            const { amount_yuan = "", ...values } = await form.validateFields();
             setBusy(true);
             const result = await post("/projects", {
               id: uuid(),
               ...values,
+              amount_fen: parseYuan(amount_yuan),
               vehicle_count: values.vehicle_count || 0,
             });
             setOpen(false);
@@ -122,6 +125,11 @@ export function ProjectCreate({
               <Input placeholder="选填" />
             </Form.Item>
           </div>
+          <Form.Item name="amount_yuan" label="项目金额（元）" rules={[{
+            validator: async (_, value) => { parseYuan(value ?? ""); },
+          }]}>
+            <Input prefix="¥" inputMode="decimal" allowClear placeholder="选填，精确到分" />
+          </Form.Item>
           <Form.Item name="note" label="项目备注">
             <Input.TextArea placeholder="选填，保存后会显示在项目总览" autoSize={{minRows: 2, maxRows: 5}} />
           </Form.Item>
@@ -238,6 +246,7 @@ function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewP
             </span>
           </Link>
           <ProjectStatusButton project={project} onEdit={onEditStatus} />
+          <ProjectAmount project={project} onSaved={onSaved} />
         </div>
         <ProjectContext project={project} onSaved={onSaved} />
         <div className="overview-metrics">
@@ -294,6 +303,26 @@ function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewP
   );
 }
 
+function AcceptanceTotal({ projects }: { projects: OverviewProject[] }) {
+  const accepted = projects.filter(p => p.status_label === "验收");
+  let missing = 0;
+  let total = 0n;
+  for (const project of accepted) {
+    if (project.amount_fen == null) missing++;
+    else total += BigInt(project.amount_fen);
+  }
+  const allMissing = missing > 0 && missing === accepted.length;
+  return <section className="overview-acceptance" aria-label="验收金额合计">
+    <div>
+      <h2>验收金额合计</h2>
+      <strong>{allMissing ? "待填金额" : `¥${formatYuan(total)}`}</strong>
+    </div>
+    <p>全部项目中，<b>{accepted.length}</b> 个处于「验收」
+      {missing > 0 && <span>其中 {missing} 个未填金额</span>}
+    </p>
+  </section>;
+}
+
 export default function Home() {
   const { data, loading, error, refresh, setData } = useSnapshot<{
     projects: OverviewProject[];
@@ -302,6 +331,7 @@ export default function Home() {
   const [search, setSearch] = useState(""),
     [trashOpen, setTrashOpen] = useState(false);
   const [statusProject, setStatusProject] = useState<Project>();
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const projectSaved = (updated: Project) => {
     setData(current => current && ({ ...current, projects: current.projects.map(p =>
       p.id === updated.id && p.rev <= updated.rev ? {...p, ...updated} : p) }));
@@ -309,11 +339,16 @@ export default function Home() {
   };
   const navigate = useNavigate();
   const query = search.trim().toLowerCase();
-  const projects = (data?.projects || []).filter((p) =>
-    `${p.name} ${p.customer} ${p.contract_no}`
-      .toLowerCase()
-      .includes(query),
-  );
+  const allProjects = data?.projects ?? [];
+  const customStatuses = new Set<string>();
+  for (const project of allProjects) {
+    if (project.status_label && !presetProjectStatuses.includes(project.status_label)) customStatuses.add(project.status_label);
+  }
+  if (statusFilter && !presetProjectStatuses.includes(statusFilter)) customStatuses.add(statusFilter);
+  const filtered = Boolean(query) || statusFilter !== null;
+  const projects = allProjects.filter(p =>
+    (statusFilter === null || (p.status_label || "") === statusFilter)
+    && [p.name, p.customer, p.contract_no].filter(Boolean).join(" ").toLowerCase().includes(query));
   const active = projects.filter((p) => !p.is_closed),
     closed = projects.filter((p) => p.is_closed);
   return (
@@ -327,35 +362,50 @@ export default function Home() {
         }
       />
       {error && data && <Alert type="warning" message={error} />}
+      {data && <AcceptanceTotal projects={allProjects} />}
+      <div className="overview-filter-bar" role="group" aria-label="筛选项目">
+        <label className="overview-filter-field">
+          项目状态
+          <select aria-label="按项目状态筛选" value={statusFilter === null ? "all" : `s:${statusFilter}`}
+            onChange={e => setStatusFilter(e.target.value === "all" ? null : e.target.value.slice(2))}>
+            <option value="all">全部状态</option>
+            <option value="s:">未设置状态</option>
+            <optgroup label="常用状态">
+              {presetProjectStatuses.map(status => <option key={status} value={`s:${status}`}>{status}</option>)}
+            </optgroup>
+            {customStatuses.size > 0 && <optgroup label="自定义状态">
+              {[...customStatuses].sort((a, b) => a.localeCompare(b, "zh-CN")).map(status =>
+                <option key={status} value={`s:${status}`}>{status}</option>)}
+            </optgroup>}
+          </select>
+        </label>
+        <Input prefix={<SearchOutlined />}
+          aria-label="搜索项目、客户或合同号" placeholder="搜索项目、客户或合同号"
+          value={search} onChange={e => setSearch(e.target.value)} allowClear className="project-search" />
+        {filtered && <Button type="link" onClick={() => { setSearch(""); setStatusFilter(null); }}>清除筛选</Button>}
+      </div>
       <section className="surface overview-surface">
         <div className="section-heading">
           <h2>
             <span className="status-dot" />
             进行中的项目 <span className="count-label">{active.length}</span>
           </h2>
-          <Input prefix={<SearchOutlined />}
-            aria-label="搜索项目、客户或合同号"
-            placeholder="搜索项目、客户或合同号"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            allowClear
-            className="project-search"
-          />
         </div>
-        {loading ? (
+        {loading || (!data && error) ? (
           <Loading error={error} />
         ) : !active.length && closed.length > 0 ? (
-          <p className="overview-none">{query ? "没有匹配的进行中项目" : "当前没有进行中的项目"}</p>
+          <p className="overview-none">{filtered ? "没有匹配的进行中项目" : "当前没有进行中的项目"}</p>
         ) : !active.length ? (
           <EmptyState
-            title={query ? "没有匹配的项目" : "从第一个项目开始"}
-            description={query ? "试试其他项目名称、客户或合同号。" : "点击「新建项目」开始记录。"}
+            title={filtered ? "没有匹配的项目" : "从第一个项目开始"}
+            description={filtered ? "试试其他状态或搜索词。" : "点击「新建项目」开始记录。"}
           />
         ) : (
           <div className="overview-list">
             <div className="overview-line overview-labels" aria-hidden="true">
               <span>项目</span>
               <span>项目状态</span>
+              <span>项目金额</span>
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
             </div>
@@ -365,8 +415,8 @@ export default function Home() {
       </section>
       {closed.length > 0 && (
         <Collapse
-          key={query ? "search" : "browse"}
-          defaultActiveKey={query ? ["closed"] : []}
+          key={JSON.stringify([statusFilter, query])}
+          defaultActiveKey={filtered ? ["closed"] : []}
           className="ended-projects"
           ghost
           items={[
@@ -385,6 +435,7 @@ export default function Home() {
                           <ArrowRightOutlined />
                         </Link>
                         <ProjectStatusButton project={p} onEdit={() => setStatusProject(p)} />
+                        <ProjectAmount project={p} onSaved={projectSaved} />
                       </div>
                       <ProjectContext project={p} onSaved={projectSaved} />
                     </article>

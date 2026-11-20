@@ -59,6 +59,51 @@ def test_project_status_shared_across_overview_and_snapshot(client, employee_cli
     assert client.patch(path, json={'status_label': {'from': '', 'to': label + '!'}}).status_code == 422
 
 
+def test_project_amount_is_exact_nullable_and_shared(client, employee_client):
+    limit = 99_999_999_999_999
+    pid = project(client, status_label='验收', amount_fen=limit)
+    path = f'/api/projects/{pid}'
+    first = client.get('/api/overview')
+    assert next(p for p in first.json()['projects'] if p['id'] == pid)['amount_fen'] == limit
+    assert snapshot(client, pid)['project']['amount_fen'] == limit
+
+    saved = employee_client.patch(path, json={'amount_fen': {'from': limit, 'to': 0}})
+    assert saved.status_code == 200 and saved.json()['amount_fen'] == 0
+    unchanged = client.patch(path, json={'amount_fen': {'from': 0, 'to': 0}})
+    assert unchanged.json()['rev'] == saved.json()['rev']
+    fresh = client.get('/api/overview', headers={'If-None-Match': first.headers['etag']})
+    assert fresh.status_code == 200
+    assert next(p for p in fresh.json()['projects'] if p['id'] == pid)['amount_fen'] == 0
+    conflict = client.patch(path, json={'amount_fen': {'from': limit, 'to': 125}})
+    assert conflict.status_code == 409
+    assert conflict.json()['detail']['current'] == 0
+    assert conflict.json()['detail']['changed_by'] == '测试员工'
+    history = client.get('/api/history', params={'project_id': pid}).json()
+    assert any(r['field'] == 'amount_fen' and r['old_value'] == limit and r['new_value'] == 0
+               for r in history)
+
+    assert client.delete(path).status_code == 200
+    assert all(p['id'] != pid for p in client.get('/api/overview').json()['projects'])
+    assert client.post(path + '/restore').status_code == 200
+    assert snapshot(client, pid)['project']['amount_fen'] == 0
+    cleared = client.patch(path, json={'amount_fen': {'from': 0, 'to': None}})
+    assert cleared.json()['amount_fen'] is None
+    assert cleared.json()['status_label'] == '验收'
+    assert client.patch(path, json={'amount_fen': {'from': None, 'to': 1}}).json()['amount_fen'] == 1
+
+
+def test_project_amount_rejects_invalid_values_and_originals(client):
+    pid = project(client)
+    path = f'/api/projects/{pid}'
+    assert snapshot(client, pid)['project']['amount_fen'] is None
+    assert client.patch(path, json={'amount_fen': {'from': None, 'to': 1}}).status_code == 200
+    for invalid in (True, False, 1.0, 0.01, '', '1', [], {}, -1, 100_000_000_000_000):
+        assert client.post('/api/projects', json={'name': '无效金额', 'amount_fen': invalid}).status_code == 422
+        assert client.patch(path, json={'amount_fen': {'from': 1, 'to': invalid}}).status_code == 422
+        assert client.patch(path, json={'amount_fen': {'from': invalid, 'to': 2}}).status_code == 422
+    assert snapshot(client, pid)['project']['amount_fen'] == 1
+
+
 @pytest.mark.parametrize('kind,fields,key', [
     ('steps', {'name': '安装'}, 'name'),
     ('vehicles', {'vehicle_no': 'V001'}, 'vehicle_no'),

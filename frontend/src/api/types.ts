@@ -10,6 +10,7 @@ export type Project = Row & {
   customer: string;
   note: string;
   status_label?: string;
+  amount_fen?: number | null;
   is_closed: boolean;
   rev: number;
 };
@@ -51,6 +52,7 @@ export const labels: Record<string, string> = {
   checked_by: "检查人",
   status: "状态",
   status_label: "项目状态",
+  amount_fen: "项目金额",
   phase: "进退场分组",
   sequence: "进场次数",
   check_key: "检查项标识",

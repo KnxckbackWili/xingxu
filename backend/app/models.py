@@ -1,7 +1,7 @@
 """行序 4.0：项目执行、章节模板与现场物品。业务对象软删除，审计只追加。"""
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import Column, String, Text, Integer, Boolean, Float, DateTime, ForeignKey, UniqueConstraint, Index, JSON
+from sqlalchemy import Column, String, Text, Integer, BigInteger, Boolean, Float, DateTime, ForeignKey, UniqueConstraint, Index, JSON
 from app.db import Base
 
 def now(): return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -32,6 +32,7 @@ class Project(Record, Base):
     customer = Column(String(200), nullable=False, default='')
     note = Column(Text, nullable=False, default='')
     status_label = Column(String(40), nullable=False, default='', server_default='')
+    amount_fen = Column(BigInteger, nullable=True)
     is_closed = Column(Boolean, nullable=False, default=False)
     rev = Column(Integer, nullable=False, default=1)
     vehicle_document_rules = Column(JSON, nullable=False, default=list)

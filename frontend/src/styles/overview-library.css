@@ -12,6 +12,58 @@
   font-size: 16px;
 }
 
+.overview-acceptance {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  padding: 16px 22px;
+  border-inline-start: 4px solid var(--agv-success);
+  border-radius: var(--agv-radius);
+  background: var(--agv-success-soft);
+}
+.overview-acceptance h2, .overview-acceptance p { margin: 0; font-size: 13px; }
+.overview-acceptance h2 { font-weight: 600; }
+.overview-acceptance strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--agv-text);
+  font-size: clamp(23px, 3vw, 32px);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.overview-acceptance p { color: var(--agv-text-secondary); }
+.overview-acceptance p span { display: block; margin-top: 2px; }
+.overview-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: 16px;
+}
+.overview-filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.overview-filter-field select {
+  min-height: 36px;
+  width: 9em;
+  padding-inline: 9px;
+  border: 1px solid var(--agv-border);
+  border-radius: var(--agv-radius);
+  color: var(--agv-text);
+  background: var(--agv-bg-container);
+  font: inherit;
+  font-weight: 400;
+}
+.overview-filter-field select:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 1px; }
+.overview-filter-bar .project-search { min-height: 36px; }
+.overview-filter-bar > .ant-btn { padding-inline: 4px; }
+
 .home-page .project-search .ant-input-prefix {
   color: var(--agv-text-secondary);
   margin-inline-end: 8px;
@@ -19,7 +71,7 @@
 
 .overview-line {
   display: grid;
-  grid-template-columns: minmax(145px, 1.9fr) minmax(90px, 1fr) minmax(0, 5fr) 52px;
+  grid-template-columns: minmax(132px, 1.8fr) minmax(102px, 1fr) minmax(102px, 1.15fr) minmax(0, 4.6fr) 48px;
   align-items: center;
   gap: 16px;
   padding: 13px 22px;
@@ -397,6 +449,13 @@ a.overview-visit:hover { text-decoration: underline; }
 }
 
 @media (max-width: 700px) {
+  .overview-acceptance { padding: 14px 16px; }
+  .overview-filter-bar { gap: 6px 10px; margin-block: 12px; }
+  .overview-filter-field { flex: 1; }
+  .overview-filter-field select { flex: 1; min-width: 0; min-height: 44px; }
+  .overview-filter-bar > .ant-btn { min-height: 44px; }
+  .overview-filter-bar .project-search { order: 1; flex: 0 0 100%; }
+
   .home-page .section-heading {
     align-items: stretch;
     gap: 10px;

@@ -4,6 +4,7 @@ import { Alert, Button, Select, Tag, message } from "antd";
 import { UndoOutlined } from "@ant-design/icons";
 import { api, post } from "../api/client";
 import { dateText, labels, list, type Row } from "../api/types";
+import { formatYuan } from "../api/money";
 import { EmptyState, PageTitle } from "../components/Shared";
 import Person from "../components/Person";
 export default function History() {
@@ -80,7 +81,8 @@ export default function History() {
       message.error((e as Error).message);
     }
   };
-  const display = (v: any) => {
+  const display = (v: any, field: string) => {
+    if (field === "amount_fen") return v == null ? "未填写" : "¥" + formatYuan(v);
     if (v === null || v === undefined || v === "") return "空";
     if (typeof v === "boolean") return v ? "是" : "否";
     if (typeof v === "object") return JSON.stringify(v);
@@ -143,9 +145,9 @@ export default function History() {
                 </div>
                 {r.action === "update" && (
                   <p className="history-change">
-                    <del>{display(r.old_value)}</del>
+                    <del>{display(r.old_value, r.field)}</del>
                     <span>→</span>
-                    <span>{display(r.new_value)}</span>
+                    <span>{display(r.new_value, r.field)}</span>
                   </p>
                 )}
                 <small>

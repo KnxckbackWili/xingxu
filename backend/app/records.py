@@ -16,7 +16,7 @@ KIND_MODELS = {'steps': ProjectStep, 'vehicles': Vehicle, 'vehicle-records': Veh
                'work': WorkItem, 'issues': Issue, 'documents': Document, 'items': Item}
 FIELDS = {
     'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注',
-                 'status_label': '项目状态', 'is_closed': '已结束'},
+                 'status_label': '项目状态', 'amount_fen': '项目金额', 'is_closed': '已结束'},
     'steps': {'name': '逐车事务', 'chapter': '分类', 'note': '说明', 'sort_order': '顺序'},
     'vehicles': {'vehicle_no': '车辆编号', 'fleet_no': '车号', 'model': '型号', 'config_no': '配置号',
                  'commissioning_note': '调车时间记录', 'note': '备注', 'sort_order': '顺序'},
@@ -107,6 +107,11 @@ def commit(db):
         raise HTTPException(409, '编号或名称已存在，请核对后重试')
 
 
+def validate_amount_fen(value):
+    if value is not None and (type(value) is not int or not 0 <= value <= 99_999_999_999_999):
+        raise HTTPException(422, '项目金额须以整数分提交，范围为 0 至 999,999,999,999.99 元，也可留空')
+
+
 def validate_values(kind, values, *, create=False):
     if not isinstance(values, dict):
         raise HTTPException(422, '请提供记录字段')
@@ -120,6 +125,8 @@ def validate_values(kind, values, *, create=False):
         if key in BOOL_FIELDS:
             if not isinstance(value, bool):
                 raise HTTPException(422, '勾选状态必须是 true 或 false')
+        elif key == 'amount_fen':
+            validate_amount_fen(value)
         elif key == 'quantity':
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
                 raise HTTPException(422, '数量必须是大于等于零的数值')
@@ -184,6 +191,8 @@ def apply_patch(db, user, project_id, kind, row, payload):
             raise HTTPException(422, '保存栏目时必须包含 from 和 to')
     desired = validate_values(kind, desired)
     for field, expected in original.items():
+        if field == 'amount_fen':
+            validate_amount_fen(expected)
         current = json_value(getattr(row, field))
         if field not in BOOL_FIELDS and current != expected:
             last = db.query(ChangeLog).filter(ChangeLog.row_id == row.id, ChangeLog.field == field).order_by(ChangeLog.seq.desc()).first()

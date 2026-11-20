@@ -165,6 +165,60 @@ describe("主要页面", () => {
     expect(screen.getByRole("link", {name: /末次登记 · 首次进场 · 已撤场/})).toHaveAttribute("href", "/projects/p/vehicles?visit=historic");
     expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
   });
+  it("状态和关键字共同筛选进行中与已结束项目，合计仍按全部验收项目计算", () => {
+    const projects = [
+      {...snapshot.project, id: "one", name: "一号", status_label: "验收", amount_fen: 10},
+      {...snapshot.project, id: "two", name: "二号", status_label: "验收", amount_fen: 20, is_closed: true},
+      {...snapshot.project, id: "three", name: "三号", status_label: "验收", amount_fen: null},
+      {...snapshot.project, id: "four", name: "四号", status_label: "验收盖章", amount_fen: 900},
+      {...snapshot.project, id: "five", name: "五号", status_label: "待验收", amount_fen: 500},
+      {...snapshot.project, id: "six", name: "六号"},
+    ];
+    vi.mocked(useSnapshot).mockReturnValue({data: {projects}, refresh} as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const summary = screen.getByRole("region", {name: "验收金额合计"});
+    expect(summary).toHaveTextContent("¥0.30");
+    expect(summary).toHaveTextContent("其中 1 个未填金额");
+    const filter = screen.getByRole("combobox", {name: "按项目状态筛选"});
+    const select = (label: string) => fireEvent.change(filter, {target: {value: (within(filter).getByRole("option", {name: label}) as HTMLOptionElement).value}});
+    const rows = () => screen.queryAllByRole("article").map(row => row.getAttribute("aria-label"));
+    select("验收");
+    expect(rows()).toEqual(["一号", "三号", "二号"]);
+    fireEvent.change(screen.getByRole("textbox", {name: "搜索项目、客户或合同号"}), {target: {value: "二号"}});
+    expect(rows()).toEqual(["二号"]);
+    select("验收盖章");
+    expect(screen.getByText("没有匹配的项目")).toBeVisible();
+    expect(summary).toHaveTextContent("¥0.30");
+    fireEvent.click(screen.getByRole("button", {name: "清除筛选"}));
+    select("验收盖章");
+    expect(rows()).toEqual(["四号"]);
+    expect(screen.getByRole("button", {name: "四号的项目状态，验收盖章"})).toHaveAttribute("data-tone", "emerald");
+    select("待验收");
+    expect(rows()).toEqual(["五号"]);
+    select("未设置状态");
+    expect(rows()).toEqual(["六号"]);
+  });
+
+  it("状态和金额改变后更新验收合计，区分全未填、零元及移出验收", () => {
+    const update = (status_label: string, amount_fen: number | null) =>
+      vi.mocked(useSnapshot).mockReturnValue({data: {projects: [{...snapshot.project, status_label, amount_fen}]}, refresh} as any);
+    update("验收", null);
+    const view = render(<MemoryRouter><Home /></MemoryRouter>);
+    const summary = screen.getByRole("region", {name: "验收金额合计"});
+    expect(summary).toHaveTextContent("待填金额");
+    update("验收", 0);
+    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
+    expect(summary).toHaveTextContent("¥0.00");
+    expect(summary).not.toHaveTextContent("未填金额");
+    update("验收", 123456);
+    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
+    expect(summary).toHaveTextContent("¥1,234.56");
+    update("验收盖章", 123456);
+    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
+    expect(summary).toHaveTextContent("¥0.00");
+    expect(summary).toHaveTextContent("0 个处于「验收」");
+  });
+
   it("总览同时显示现场批次、项目办理进度和最新项目备注", () => {
     const note = "现场正在调整货架。".repeat(12) + "\n下次进场由甲方通知。";
     const p = {
@@ -233,7 +287,7 @@ describe("主要页面", () => {
       const choices = within(editor.getByRole("group", {name: "常用状态"}));
       expect(choices.getAllByRole("button").map(button => [button.textContent, button.dataset.tone])).toEqual([
         ["未进场", "slate"], ["调试", "blue"], ["联调", "violet"], ["试运行", "cyan"],
-        ["验收", "green"], ["验收盖章", "amber"], ["售后", "pink"], ["暂停", "red"],
+        ["验收", "green"], ["验收盖章", "emerald"], ["售后", "pink"], ["暂停", "red"],
       ]);
       const paused = choices.getByRole("button", {name: "暂停"});
       fireEvent.click(paused);
