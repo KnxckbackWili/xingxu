@@ -23,7 +23,7 @@ import {
   DeleteOutlined,
 } from "@ant-design/icons";
 import { api, patch, post } from "../api/client";
-import { formatYuan, parseYuan } from "../api/money";
+import { parseYuan } from "../api/money";
 import {
   kinds,
   labels,
@@ -40,11 +40,14 @@ import { EditableCell } from "../components/EditableGrid";
 import ProjectTrash from "../components/ProjectTrash";
 import { ProjectStatusButton, ProjectStatusEditor, presetProjectStatuses } from "../components/ProjectStatus";
 import { ProjectAmount } from "../components/ProjectAmount";
+import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
+  personnelSuggestions,
 }: {
   onCreated?: (id: string) => void;
+  personnelSuggestions?: string[];
 }) {
   const [open, setOpen] = useState(false),
     [templates, setTemplates] = useState<Row[]>([]),
@@ -87,12 +90,13 @@ export function ProjectCreate({
         confirmLoading={busy}
         onOk={async () => {
           try {
-            const { amount_yuan = "", ...values } = await form.validateFields();
+            const { amount_yuan = "", personnelDraft, ...values } = await form.validateFields();
             setBusy(true);
             const result = await post("/projects", {
               id: uuid(),
               ...values,
               amount_fen: parseYuan(amount_yuan),
+              personnel: personnelNames(personnelDraft),
               vehicle_count: values.vehicle_count || 0,
             });
             setOpen(false);
@@ -129,6 +133,14 @@ export function ProjectCreate({
             validator: async (_, value) => { parseYuan(value ?? ""); },
           }]}>
             <Input prefix="¥" inputMode="decimal" allowClear placeholder="选填，精确到分" />
+          </Form.Item>
+          <Form.Item name="personnelDraft" label="项目人员" rules={[{
+            validator: async (_, value) => {
+              const error = personnelError(value);
+              if (error) throw new Error(error);
+            },
+          }]}>
+            <ProjectPersonnelField suggestions={personnelSuggestions} />
           </Form.Item>
           <Form.Item name="note" label="项目备注">
             <Input.TextArea placeholder="选填，保存后会显示在项目总览" autoSize={{minRows: 2, maxRows: 5}} />
@@ -172,13 +184,8 @@ function pendingUrl(projectId: string, kind: Kind) {
     : `/projects/${projectId}/${kind}?pending=1`;
 }
 
-const visitStatusLabel = {
-  on_site: "在场",
-  preparing_departure: "撤场准备中",
-  departed: "已撤场",
-};
-
 type ProjectSaved = (updated: Project) => void;
+type OverviewRowProps = { project: OverviewProject; onSaved: ProjectSaved; personnelSuggestions: string[] };
 
 function notePreview(value: string) {
   const note = value.trim();
@@ -209,15 +216,13 @@ function OverviewNote({ project, onSaved }: { project: OverviewProject; onSaved:
   </div>;
 }
 
-function ProjectContext({ project, onSaved }: { project: OverviewProject; onSaved: ProjectSaved }) {
+function ProjectContext({ project, onSaved, personnelSuggestions }: OverviewRowProps) {
   const visit = project.latest_visit;
   const totalWork = project.totals?.work || 0;
   const totalVehicles = project.totals?.vehicles || 0;
   return <div className="overview-context">
     <OverviewNote project={project} onSaved={onSaved} />
-    {visit ? <Link className={`overview-visit visit-${visit.status}`} to={`/projects/${project.id}/vehicles?visit=${encodeURIComponent(visit.id)}`}>
-      {project.is_closed && "末次登记 · "}{visit.sequence === 1 ? "首次进场" : `第 ${visit.sequence} 次进场`} · {visitStatusLabel[visit.status]}<ArrowRightOutlined />
-    </Link> : visit === null && <span className="overview-visit">未登记进场</span>}
+    <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
     {!project.is_closed && visit && visit.status !== "departed" && visit.required_pending > 0 && <span>
       {visit.status === "preparing_departure" ? "撤场" : "进场"}必做待确认 <b>{visit.required_pending}</b> 项
     </span>}
@@ -228,7 +233,7 @@ function ProjectContext({ project, onSaved }: { project: OverviewProject; onSave
   </div>;
 }
 
-function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewProject; onEditStatus: () => void; onSaved: ProjectSaved }) {
+function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }: OverviewRowProps & { onEditStatus: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const pendingKinds = kinds.filter(kind => project.gaps?.[kind] > 0);
   const detailId = `project-details-${project.id}`;
@@ -248,7 +253,7 @@ function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewP
           <ProjectStatusButton project={project} onEdit={onEditStatus} />
           <ProjectAmount project={project} onSaved={onSaved} />
         </div>
-        <ProjectContext project={project} onSaved={onSaved} />
+        <ProjectContext project={project} onSaved={onSaved} personnelSuggestions={personnelSuggestions} />
         <div className="overview-metrics">
           {kinds.map(kind => {
             const count = project.gaps?.[kind] || 0;
@@ -303,26 +308,6 @@ function ProjectSummary({ project, onEditStatus, onSaved }: { project: OverviewP
   );
 }
 
-function AcceptanceTotal({ projects }: { projects: OverviewProject[] }) {
-  const accepted = projects.filter(p => p.status_label === "验收");
-  let missing = 0;
-  let total = 0n;
-  for (const project of accepted) {
-    if (project.amount_fen == null) missing++;
-    else total += BigInt(project.amount_fen);
-  }
-  const allMissing = missing > 0 && missing === accepted.length;
-  return <section className="overview-acceptance" aria-label="验收金额合计">
-    <div>
-      <h2>验收金额合计</h2>
-      <strong>{allMissing ? "待填金额" : `¥${formatYuan(total)}`}</strong>
-    </div>
-    <p>全部项目中，<b>{accepted.length}</b> 个处于「验收」
-      {missing > 0 && <span>其中 {missing} 个未填金额</span>}
-    </p>
-  </section>;
-}
-
 export default function Home() {
   const { data, loading, error, refresh, setData } = useSnapshot<{
     projects: OverviewProject[];
@@ -340,6 +325,7 @@ export default function Home() {
   const navigate = useNavigate();
   const query = search.trim().toLowerCase();
   const allProjects = data?.projects ?? [];
+  const personnelSuggestions = Array.from(new Set(allProjects.flatMap(p => p.personnel ?? [])));
   const customStatuses = new Set<string>();
   for (const project of allProjects) {
     if (project.status_label && !presetProjectStatuses.includes(project.status_label)) customStatuses.add(project.status_label);
@@ -357,12 +343,12 @@ export default function Home() {
         title="项目总览"
         actions={
           <><Button icon={<DeleteOutlined />} onClick={() => setTrashOpen(true)}>回收站</Button><ProjectCreate
+            personnelSuggestions={personnelSuggestions}
             onCreated={(id) => navigate(`/projects/${id}/plan`)}
           /></>
         }
       />
       {error && data && <Alert type="warning" message={error} />}
-      {data && <AcceptanceTotal projects={allProjects} />}
       <div className="overview-filter-bar" role="group" aria-label="筛选项目">
         <label className="overview-filter-field">
           项目状态
@@ -409,7 +395,8 @@ export default function Home() {
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
             </div>
-            {active.map(project => <ProjectSummary key={project.id} project={project} onEditStatus={() => setStatusProject(project)} onSaved={projectSaved} />)}
+            {active.map(project => <ProjectSummary key={project.id} project={project} personnelSuggestions={personnelSuggestions}
+              onEditStatus={() => setStatusProject(project)} onSaved={projectSaved} />)}
           </div>
         )}
       </section>
@@ -437,7 +424,7 @@ export default function Home() {
                         <ProjectStatusButton project={p} onEdit={() => setStatusProject(p)} />
                         <ProjectAmount project={p} onSaved={projectSaved} />
                       </div>
-                      <ProjectContext project={p} onSaved={projectSaved} />
+                      <ProjectContext project={p} onSaved={projectSaved} personnelSuggestions={personnelSuggestions} />
                     </article>
                   ))}
                 </div>

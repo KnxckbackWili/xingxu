@@ -6,8 +6,8 @@
 |---|---|
 |`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`|用户名密码登录、续期、退出，无二次验证|
 |`GET /auth/me`、`PUT /auth/password`|当前账号与修改自己的密码|
-|`GET /overview`|项目状态 `status_label`、金额 `amount_fen`、备注、五类缺口和明细、逐车环节数及最近批次的现场状态，支持 ETag/304|
-|`POST /projects`|名称、合同号、客户、可选项目金额、模板和初始台数；optional_row_ids 可选择可选事务|
+|`GET /overview`|项目状态 `status_label`、金额 `amount_fen`、项目人员 `personnel`、备注、五类缺口和明细、逐车环节数及最近批次的现场状态，支持 ETag/304|
+|`POST /projects`|名称、合同号、客户、可选项目金额、人员、模板和初始台数；optional_row_ids 可选择可选事务|
 |`GET/PATCH/DELETE /projects/{id}`|项目快照、单元格更新和已登录成员软删除|
 |`POST /projects/{id}/restore`|已登录成员恢复30天内的项目|
 |`POST /projects/{id}/{kind}`|客户端UUID加业务字段，新增一条记录|
@@ -30,6 +30,8 @@
 项目事务与逐车事务分别沿用 `work` 和 `steps` 接口，界面统一在事务页操作。两者可创建或按原值修改 `chapter`（最多500字）；项目事务调整分类时同时提交 `stage` 与 `chapter`，原值冲突整次拒绝。模板复制的历史 `number` 仍只读，关联资料和物品以 `work_id/step_id` 为准，移动分类不创建副本。
 
 项目金额 `amount_fen` 以人民币分存储，取值为 0 到 99,999,999,999,999 的整数或 `null`。未填金额用 `null`。修改金额沿用 `{amount_fen: {from, to}}` 提交原值和新值。
+
+项目人员 `personnel` 是按选择顺序保存的姓名数组，默认值为 `[]`。修改时通过 `{personnel: {from, to}}` 提交完整的原名单和新名单。姓名会去首尾空格、去重，每个姓名最多 100 个字符。
 
 ## 文件
 

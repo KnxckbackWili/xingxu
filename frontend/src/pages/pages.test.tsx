@@ -151,7 +151,7 @@ describe("主要页面", () => {
   it("按合同号搜索时直接展示匹配的已结束项目", () => {
     vi.mocked(useSnapshot).mockReturnValue({
       data: { projects: [
-        { ...snapshot.project, is_closed: true, status_label: "验收", note: "验收单已经交付。", latest_visit: {id: "historic", sequence: 1, status: "departed", required_pending: 0} },
+        { ...snapshot.project, is_closed: true, status_label: "验收", note: "验收单已经交付。", personnel: ["江鑫"], latest_visit: {id: "historic", sequence: 1, status: "departed", required_pending: 0} },
         { ...snapshot.project, id: "other", name: "另一项目", contract_no: "HT-2", is_closed: true },
       ] },
       loading: false, error: "", refresh, setData: vi.fn(),
@@ -162,10 +162,11 @@ describe("主要页面", () => {
     expect(screen.getByRole("link", { name: /测试项目/ })).toHaveAttribute("href", "/projects/p/plan");
     expect(screen.getByText("验收单已经交付。")).toBeVisible();
     expect(screen.getByRole("button", {name: "测试项目的项目状态，验收"})).toHaveAttribute("data-tone", "green");
-    expect(screen.getByRole("link", {name: /末次登记 · 首次进场 · 已撤场/})).toHaveAttribute("href", "/projects/p/vehicles?visit=historic");
+    expect(screen.getByRole("article", {name: "测试项目"})).toHaveTextContent("江鑫");
+    expect(screen.queryByText(/首次进场/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
   });
-  it("状态和关键字共同筛选进行中与已结束项目，合计仍按全部验收项目计算", () => {
+  it("状态和关键字共同筛选进行中与已结束项目，项目行保留各自金额", () => {
     const projects = [
       {...snapshot.project, id: "one", name: "一号", status_label: "验收", amount_fen: 10},
       {...snapshot.project, id: "two", name: "二号", status_label: "验收", amount_fen: 20, is_closed: true},
@@ -176,9 +177,8 @@ describe("主要页面", () => {
     ];
     vi.mocked(useSnapshot).mockReturnValue({data: {projects}, refresh} as any);
     render(<MemoryRouter><Home /></MemoryRouter>);
-    const summary = screen.getByRole("region", {name: "验收金额合计"});
-    expect(summary).toHaveTextContent("¥0.30");
-    expect(summary).toHaveTextContent("其中 1 个未填金额");
+    expect(screen.queryByText("验收金额合计")).not.toBeInTheDocument();
+    expect(screen.getByRole("article", {name: "一号"})).toHaveTextContent("¥0.10");
     const filter = screen.getByRole("combobox", {name: "按项目状态筛选"});
     const select = (label: string) => fireEvent.change(filter, {target: {value: (within(filter).getByRole("option", {name: label}) as HTMLOptionElement).value}});
     const rows = () => screen.queryAllByRole("article").map(row => row.getAttribute("aria-label"));
@@ -188,7 +188,6 @@ describe("主要页面", () => {
     expect(rows()).toEqual(["二号"]);
     select("验收盖章");
     expect(screen.getByText("没有匹配的项目")).toBeVisible();
-    expect(summary).toHaveTextContent("¥0.30");
     fireEvent.click(screen.getByRole("button", {name: "清除筛选"}));
     select("验收盖章");
     expect(rows()).toEqual(["四号"]);
@@ -199,30 +198,10 @@ describe("主要页面", () => {
     expect(rows()).toEqual(["六号"]);
   });
 
-  it("状态和金额改变后更新验收合计，区分全未填、零元及移出验收", () => {
-    const update = (status_label: string, amount_fen: number | null) =>
-      vi.mocked(useSnapshot).mockReturnValue({data: {projects: [{...snapshot.project, status_label, amount_fen}]}, refresh} as any);
-    update("验收", null);
-    const view = render(<MemoryRouter><Home /></MemoryRouter>);
-    const summary = screen.getByRole("region", {name: "验收金额合计"});
-    expect(summary).toHaveTextContent("待填金额");
-    update("验收", 0);
-    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
-    expect(summary).toHaveTextContent("¥0.00");
-    expect(summary).not.toHaveTextContent("未填金额");
-    update("验收", 123456);
-    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
-    expect(summary).toHaveTextContent("¥1,234.56");
-    update("验收盖章", 123456);
-    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
-    expect(summary).toHaveTextContent("¥0.00");
-    expect(summary).toHaveTextContent("0 个处于「验收」");
-  });
-
-  it("总览同时显示现场批次、项目办理进度和最新项目备注", () => {
+  it("总览同时显示项目人员、办理进度和最新项目备注", () => {
     const note = "现场正在调整货架。".repeat(12) + "\n下次进场由甲方通知。";
     const p = {
-      ...snapshot.project, note, status_label: "暂停",
+      ...snapshot.project, note, status_label: "暂停", personnel: ["谭京鸿", "孙晓杰"],
       latest_visit: {id: "visit2", sequence: 2, status: "preparing_departure", required_pending: 3},
       gaps: { vehicles: 1, work: 2, issues: 0, documents: 0, items: 0 }, totals: {vehicles: 2, vehicle_steps: 3, work: 8},
     };
@@ -230,7 +209,8 @@ describe("主要页面", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
     const row = within(screen.getByRole("article", {name: p.name}));
     expect(row.getByRole("button", {name: "测试项目的项目状态，暂停"})).toHaveAttribute("data-tone", "red");
-    expect(row.getByRole("link", {name: /第 2 次进场 · 撤场准备中/})).toHaveAttribute("href", "/projects/p/vehicles?visit=visit2");
+    expect(row.getByRole("button", {name: "测试项目的项目人员，谭京鸿、孙晓杰"})).toBeVisible();
+    expect(row.queryByText(/第 2 次进场/)).not.toBeInTheDocument();
     expect(row.getByText(/撤场必做待确认/)).toHaveTextContent("撤场必做待确认 3 项");
     expect(row.getByText(/项目事务已办/)).toHaveTextContent("项目事务已办 6 / 8 项");
     expect(row.getByText(/车辆环节办齐/)).toHaveTextContent("车辆环节办齐 1 / 2 台");
@@ -245,7 +225,8 @@ describe("主要页面", () => {
     }]}, refresh} as any);
     render(<MemoryRouter><Home /></MemoryRouter>);
     const row = screen.getByRole("article", {name: snapshot.project.name});
-    expect(row).toHaveTextContent("未登记进场");
+    expect(row).not.toHaveTextContent("未登记进场");
+    expect(row).toHaveTextContent("项目人员");
     expect(row).toHaveTextContent("车辆 4 台");
     expect(row).not.toHaveTextContent("车辆环节办齐");
     expect(row).not.toHaveTextContent("项目备注");

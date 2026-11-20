@@ -59,6 +59,43 @@ def test_project_status_shared_across_overview_and_snapshot(client, employee_cli
     assert client.patch(path, json={'status_label': {'from': '', 'to': label + '!'}}).status_code == 422
 
 
+def test_project_personnel_preserve_order_and_sync_across_views(client, employee_client):
+    pid = project(client, personnel=[' 谭京鸿 ', '孙晓杰', '谭京鸿'], status_label='验收', amount_fen=4586)
+    path = f'/api/projects/{pid}'
+    first = client.get('/api/overview')
+    original = ['谭京鸿', '孙晓杰']
+    assert next(row for row in first.json()['projects'] if row['id'] == pid)['personnel'] == original
+    updated = ['孙晓杰', '自填人员']
+    change = {'personnel': {'from': original, 'to': updated}}
+    saved = employee_client.patch(path, json=change)
+    assert saved.status_code == 200 and saved.json()['personnel'] == updated
+    fresh = client.get('/api/overview', headers={'If-None-Match': first.headers['etag']})
+    assert fresh.status_code == 200
+    assert next(row for row in fresh.json()['projects'] if row['id'] == pid)['personnel'] == updated
+    conflict = client.patch(path, json=change)
+    assert conflict.status_code == 409
+    assert conflict.json()['detail']['current'] == updated
+    assert conflict.json()['detail']['changed_by'] == '测试员工'
+    assert any(row['field'] == 'personnel' and row['old_value'] == original and row['new_value'] == updated
+               for row in client.get('/api/history', params={'project_id': pid}).json())
+    assert client.delete(path).status_code == 200
+    assert client.post(path + '/restore').status_code == 200
+    assert snapshot(client, pid)['project']['personnel'] == updated
+    cleared = client.patch(path, json={'personnel': {'from': updated, 'to': []}}).json()
+    assert cleared['personnel'] == [] and cleared['amount_fen'] == 4586 and cleared['status_label'] == '验收'
+
+
+def test_project_personnel_validate_names_and_default_to_empty(client):
+    pid = project(client)
+    path = f'/api/projects/{pid}'
+    assert snapshot(client, pid)['project']['personnel'] == []
+    for invalid in (None, '陆晨', ['  '], [5], ['许' * 101]):
+        assert client.post('/api/projects', json={'name': '项目', 'personnel': invalid}).status_code == 422
+        assert client.patch(path, json={'personnel': {'from': [], 'to': invalid}}).status_code == 422
+        assert client.patch(path, json={'personnel': {'from': invalid, 'to': []}}).status_code == 422
+    assert snapshot(client, pid)['project']['personnel'] == []
+
+
 def test_project_amount_is_exact_nullable_and_shared(client, employee_client):
     limit = 99_999_999_999_999
     pid = project(client, status_label='验收', amount_fen=limit)

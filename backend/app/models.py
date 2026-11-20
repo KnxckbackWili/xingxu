@@ -33,6 +33,7 @@ class Project(Record, Base):
     note = Column(Text, nullable=False, default='')
     status_label = Column(String(40), nullable=False, default='', server_default='')
     amount_fen = Column(BigInteger, nullable=True)
+    personnel = Column(JSON, nullable=False, default=list, server_default='[]')
     is_closed = Column(Boolean, nullable=False, default=False)
     rev = Column(Integer, nullable=False, default=1)
     vehicle_document_rules = Column(JSON, nullable=False, default=list)

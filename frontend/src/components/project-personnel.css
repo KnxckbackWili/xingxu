@@ -1,0 +1,69 @@
+.project-personnel-button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  justify-self: start;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 7px;
+  border: 1px solid var(--agv-border-soft);
+  border-radius: var(--agv-radius);
+  color: var(--agv-text-secondary);
+  background: var(--agv-bg-subtle);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.project-personnel-button:hover { border-color: var(--agv-link); }
+.project-personnel-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; }
+.project-personnel-value { min-width: 0; overflow-wrap: anywhere; color: var(--agv-text); }
+.project-personnel-button > .anticon { flex: none; font-size: 11px; }
+.project-personnel-editor, .project-personnel-field { display: grid; gap: 10px; min-width: 0; }
+.project-personnel-editor { margin-block: 14px 6px; }
+.project-personnel-field select {
+  width: 100%;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--agv-border);
+  border-radius: var(--agv-radius);
+  background: var(--agv-bg-container);
+  color: var(--agv-text);
+  font: inherit;
+}
+.project-personnel-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.project-personnel-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding-inline-start: 4px;
+  border-radius: var(--agv-radius);
+  background: var(--agv-bg-subtle);
+}
+.project-personnel-list .person { min-width: 0; gap: 4px; }
+.project-personnel-list .person-name { white-space: normal; overflow-wrap: anywhere; }
+.project-personnel-list button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--agv-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--agv-radius);
+  cursor: pointer;
+}
+.project-personnel-list button:hover { color: var(--agv-danger); }
+.project-personnel-add { display: flex; gap: 8px; }
+.project-personnel-field small { color: var(--agv-danger); }
+.project-personnel-button:focus-visible, .project-personnel-field :is(button, select):focus-visible {
+  outline: 2px solid var(--agv-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .project-personnel-button { align-items: center; min-height: 44px; }
+  .project-personnel-field select, .project-personnel-add > * { min-height: 44px; }
+  .project-personnel-list button { width: 44px; height: 44px; }
+}

@@ -83,6 +83,7 @@ export default function History() {
   };
   const display = (v: any, field: string) => {
     if (field === "amount_fen") return v == null ? "未填写" : "¥" + formatYuan(v);
+    if (field === "personnel" && Array.isArray(v)) return v.join("、") || "未设置";
     if (v === null || v === undefined || v === "") return "空";
     if (typeof v === "boolean") return v ? "是" : "否";
     if (typeof v === "object") return JSON.stringify(v);

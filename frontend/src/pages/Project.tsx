@@ -37,6 +37,7 @@ import {
   uuid,
   dateText,
   type Kind,
+  type Project,
   type Row,
   type Snapshot,
   type User,
@@ -63,6 +64,7 @@ import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import VehicleBatchModel from "../components/VehicleBatchModel";
 import { ProjectAmount } from "../components/ProjectAmount";
+import { ProjectPersonnel } from "../components/ProjectPersonnel";
 import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
 import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
@@ -127,6 +129,11 @@ export default function ProjectPage({ user }: { user: User }) {
   const personName = (value: string) =>
     d.users?.find((u) => u.id === value)?.display_name || "同事";
   const project = d.project;
+  const projectSaved = (updated: Project) => {
+    setData(current => current && current.project.id === updated.id && updated.rev >= current.project.rev
+      ? { ...current, project: updated } : current);
+    void refresh(true);
+  };
   const base = `/projects/${id}`;
   const saveProjectField = async (field: string, from: string, to: string) => {
     const request = patch(base, { [field]: { from, to } }).then(() => refresh(true));
@@ -604,11 +611,8 @@ export default function ProjectPage({ user }: { user: User }) {
             <EditableCell label={label} type={field === "note" ? "textarea" : "text"} value={project[field]}
               onSave={(from, to) => saveProjectField(field, from, to)} />
           </div>)}
-          <ProjectAmount project={project} onSaved={updated => {
-            setData(current => current && current.project.id === updated.id && updated.rev >= current.project.rev
-              ? { ...current, project: updated } : current);
-            void refresh(true);
-          }} />
+          <ProjectAmount project={project} onSaved={projectSaved} />
+          <ProjectPersonnel project={project} onSaved={projectSaved} />
         </div>
       </Modal>
       <Drawer

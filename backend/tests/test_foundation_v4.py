@@ -119,6 +119,22 @@ def test_existing_v4_adds_nullable_amount_without_losing_project_data(client):
     assert client.get(path).json()['project']['amount_fen'] == 5_100_000_001
 
 
+def test_existing_v4_adds_personnel_without_overwriting_amount_or_assignments(client):
+    from app.db import init_db
+    response = client.post('/api/projects', json={'name': '旧项目', 'status_label': '调试',
+                                                 'amount_fen': 45_000, 'vehicle_count': 1})
+    path = '/api/projects/' + response.json()['id']
+    before = client.get(path).json()
+    with engine.begin() as connection:
+        connection.exec_driver_sql('ALTER TABLE projects DROP COLUMN personnel')
+    init_db()
+    after = client.get(path).json()
+    assert after == before and after['project']['personnel'] == []
+    assert client.patch(path, json={'personnel': {'from': [], 'to': ['谭京鸿']}}).status_code == 200
+    init_db()
+    assert client.get(path).json()['project']['personnel'] == ['谭京鸿']
+
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

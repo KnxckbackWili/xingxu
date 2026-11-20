@@ -11,6 +11,7 @@ export type Project = Row & {
   note: string;
   status_label?: string;
   amount_fen?: number | null;
+  personnel?: string[];
   is_closed: boolean;
   rev: number;
 };
@@ -53,6 +54,7 @@ export const labels: Record<string, string> = {
   status: "状态",
   status_label: "项目状态",
   amount_fen: "项目金额",
+  personnel: "项目人员",
   phase: "进退场分组",
   sequence: "进场次数",
   check_key: "检查项标识",

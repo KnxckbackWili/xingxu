@@ -299,6 +299,8 @@ def _init_db():
             connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN status_label VARCHAR(40) NOT NULL DEFAULT ''")
         if 'amount_fen' not in project_columns:
             connection.exec_driver_sql('ALTER TABLE projects ADD COLUMN amount_fen BIGINT')
+        if 'personnel' not in project_columns:
+            connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN personnel JSON NOT NULL DEFAULT '[]'")
     from app.seed.seed_data import seed_all
     with SessionLocal() as db:
         for old in carried:
