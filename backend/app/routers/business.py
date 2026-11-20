@@ -86,7 +86,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
     # Include IDs and tombstones: deleting/restoring a project must never reuse an old ETag.
     projects = db.query(Project).order_by(Project.created_at.desc(), Project.id).all()
     revisions = '|'.join(f'{p.id}:{p.rev}:{p.deleted_at}' for p in projects)
-    revision = sha256(f'overview-v5|{revisions}'.encode()).hexdigest()[:24]
+    revision = sha256(f'overview-v6|{revisions}'.encode()).hexdigest()[:24]
     etag = f'"overview-{revision}"'
     if _not_modified(request, etag, revision):
         return Response(status_code=304, headers={'ETag': etag})

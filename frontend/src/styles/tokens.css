@@ -66,6 +66,15 @@ html[data-theme="dark"] {
 }
 
 /* The overview badge and its matching picker option share a palette. */
+.person-badge {
+  color: hsl(var(--agv-person-hue) 65% 25%);
+  background: hsl(var(--agv-person-hue) 72% 90%);
+}
+html[data-theme="dark"] .person-badge {
+  color: hsl(var(--agv-person-hue) 80% 88%);
+  background: hsl(var(--agv-person-hue) 40% 24%);
+}
+
 .project-status-tone[data-tone="slate"]  { --agv-status-ink: #414e62; --agv-status-fill: #e0e5ed; }
 .project-status-tone[data-tone="blue"]   { --agv-status-ink: #194b99; --agv-status-fill: #d5e5ff; }
 .project-status-tone[data-tone="violet"] { --agv-status-ink: #54328d; --agv-status-fill: #e5dcfc; }

@@ -3,10 +3,9 @@ import { Alert, Button, Input, Modal } from "antd";
 import { CloseOutlined, EditOutlined, PlusOutlined, TeamOutlined } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
 import type { Project } from "../api/types";
-import Person from "./Person";
+import { PersonBadge, usualPersonnelNames } from "./Person";
 import "./project-personnel.css";
 
-const usualNames = ["谭京鸿", "孙晓杰", "陆晨", "陈新杰", "方国梁", "朱航宇", "江鑫"];
 export type PersonnelDraft = { selected: string[]; typed: string };
 
 export function personnelNames(draft?: PersonnelDraft): string[] {
@@ -30,7 +29,7 @@ type FieldProps = {
 export function ProjectPersonnelField({ id, value = {selected: [], typed: ""}, onChange, suggestions = [], disabled }: FieldProps) {
   const errorId = useId();
   const { selected, typed } = value;
-  const names = [...new Set([...usualNames, ...suggestions, ...selected])];
+  const names = [...new Set([...usualPersonnelNames, ...suggestions, ...selected])];
   const error = personnelError(value);
   const addTyped = () => {
     if (typed.trim() && !error) onChange?.({selected: personnelNames(value), typed: ""});
@@ -38,7 +37,7 @@ export function ProjectPersonnelField({ id, value = {selected: [], typed: ""}, o
   return <div className="project-personnel-field">
     {selected.length > 0 && <ul aria-label="已选人员" className="project-personnel-list">
       {selected.map(name => <li key={name}>
-        <Person name={name} />
+        <PersonBadge name={name} />
         <button type="button" aria-label={`移除${name}`} disabled={disabled}
           onClick={() => onChange?.({selected: selected.filter(person => person !== name), typed: typed.trim() === name ? "" : typed})}>
           <CloseOutlined aria-hidden />
@@ -120,13 +119,14 @@ function PersonnelEditor({project, suggestions = [], onSaved, onClose}: Personne
 export function ProjectPersonnel(props: PersonnelProps) {
   const [open, setOpen] = useState(false);
   const {project} = props;
-  const names = project.personnel?.join("、") || "";
+  const names = project.personnel ?? [];
   return <>
     <button className="project-personnel-button" type="button" onClick={() => setOpen(true)}
-      aria-label={`${project.name}的项目人员，${names || "未设置"}`}>
+      aria-label={`${project.name}的项目人员，${names.join("、") || "未设置"}`}>
       <span className="project-personnel-label"><TeamOutlined aria-hidden />项目人员</span>
-      <span className="project-personnel-value">{names || "添加人员"}</span>
-      {names ? <EditOutlined aria-hidden /> : <PlusOutlined aria-hidden />}
+      <span className="project-personnel-value">{names.length
+        ? names.map(name => <PersonBadge key={name} name={name} />) : "添加人员"}</span>
+      {names.length ? <EditOutlined aria-hidden /> : <PlusOutlined aria-hidden />}
     </button>
     {open && <PersonnelEditor {...props} onClose={() => setOpen(false)} />}
   </>;

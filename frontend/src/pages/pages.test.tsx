@@ -225,6 +225,45 @@ describe("主要页面", () => {
     expect(row.getByText(/下次进场由甲方通知/)).toBeVisible();
   });
 
+  it("按人员统计全部进行中的项目，可与搜索和状态组合筛选", () => {
+    const records = [
+      {...snapshot.project, id: "a", name: "甲项目", status_label: "调试", personnel: ["陆晨", "江鑫"]},
+      {...snapshot.project, id: "b", name: "乙项目", status_label: "验收", personnel: ["陆晨", "周工"]},
+      {...snapshot.project, id: "c", name: "丙项目", status_label: "调试", personnel: ["江鑫"]},
+      {...snapshot.project, id: "d", name: "历史项目", is_closed: true, personnel: ["陆晨", "周工"]},
+      {...snapshot.project, id: "e", name: "新项目", status_label: "未进场", personnel: []},
+    ];
+    const setProjects = (projects: typeof records) =>
+      vi.mocked(useSnapshot).mockReturnValue({data: {projects}, refresh} as any);
+    setProjects(records);
+    const view = render(<MemoryRouter><Home /></MemoryRouter>);
+    const workload = within(screen.getByRole("region", {name: "人员负责项目"}));
+    const buttons = workload.getAllByRole("button");
+    const badgeHue = (element: HTMLElement) =>
+      element.querySelector<HTMLElement>(".person-badge")?.style.getPropertyValue("--agv-person-hue");
+    const rows = () => screen.queryAllByRole("article").map(row => row.getAttribute("aria-label"));
+    expect(new Set(buttons.slice(0, 7).map(badgeHue)).size).toBe(7);
+    const lu = workload.getByRole("button", {name: "陆晨负责的进行中项目，2 个"});
+    expect(workload.getByRole("button", {name: "周工负责的进行中项目，1 个"})).toBeVisible();
+    expect(badgeHue(lu)).toBe(badgeHue(screen.getByRole("button", {name: "甲项目的项目人员，陆晨、江鑫"})));
+    fireEvent.click(lu);
+    expect(rows()).toEqual(["甲项目", "乙项目"]);
+    expect(lu).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("combobox", {name: "按项目状态筛选"}), {target: {value: "s:验收"}});
+    expect(rows()).toEqual(["乙项目"]);
+    fireEvent.change(screen.getByRole("textbox", {name: "搜索项目、客户或合同号"}), {target: {value: "丙"}});
+    expect(rows()).toEqual([]);
+    expect(lu).toHaveTextContent("2 个");
+    fireEvent.click(screen.getByRole("button", {name: "清除筛选"}));
+    expect(rows()).toEqual(["甲项目", "乙项目", "丙项目", "新项目"]);
+    fireEvent.click(workload.getByRole("button", {name: "未分配人员的进行中项目，1 个"}));
+    expect(rows()).toEqual(["新项目"]);
+    setProjects(records.map(p => p.id === "b" ? {...p, is_closed: true} : p));
+    view.rerender(<MemoryRouter><Home /></MemoryRouter>);
+    fireEvent.click(workload.getByRole("button", {name: "陆晨负责的进行中项目，1 个"}));
+    expect(rows()).toEqual(["甲项目"]);
+  });
+
   it("尚未登记进场且没有车辆环节时，只显示实际台数", () => {
     vi.mocked(useSnapshot).mockReturnValue({data:{projects:[{
       ...snapshot.project, totals: {vehicles: 4, vehicle_steps: 0}, gaps: {}, latest_visit: null,

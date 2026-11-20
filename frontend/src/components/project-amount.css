@@ -25,7 +25,7 @@
 .project-amount-button:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 2px; }
 .project-amount-editor { display: grid; gap: 8px; margin-block: 14px 6px; }
 .project-amount-editor > small { color: var(--agv-danger); }
-@media (min-width: 1101px) {
+@media (min-width: 1281px) {
   .overview-project-heading .project-amount-label { display: none; }
 }
 @media (max-width: 767px) {

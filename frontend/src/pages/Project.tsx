@@ -64,6 +64,7 @@ import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
 import VehicleBatchModel from "../components/VehicleBatchModel";
 import { ProjectAmount } from "../components/ProjectAmount";
+import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { ProjectPersonnel } from "../components/ProjectPersonnel";
 import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
 import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
@@ -612,6 +613,7 @@ export default function ProjectPage({ user }: { user: User }) {
               onSave={(from, to) => saveProjectField(field, from, to)} />
           </div>)}
           <ProjectAmount project={project} onSaved={projectSaved} />
+          <ProjectAcceptanceDate project={project} onSaved={projectSaved} />
           <ProjectPersonnel project={project} onSaved={projectSaved} />
         </div>
       </Modal>

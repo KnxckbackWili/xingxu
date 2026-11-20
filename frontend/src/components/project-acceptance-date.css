@@ -1,0 +1,31 @@
+.project-acceptance-date { display: grid; justify-items: start; min-width: 0; }
+.project-acceptance-date-label, .acceptance-date-editor label { color: var(--agv-text-secondary); font-size: 12px; }
+.project-acceptance-date-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--agv-radius);
+  background: transparent;
+  color: var(--agv-text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.project-acceptance-date-button[data-empty=true], .project-acceptance-date-button .anticon { color: var(--agv-text-secondary); }
+.project-acceptance-date-button .anticon { font-size: 11px; }
+.project-acceptance-date-button:hover { color: var(--agv-link); }
+.project-acceptance-date-button:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 2px; }
+.acceptance-date-editor { display: grid; gap: 8px; margin-block: 14px 6px; }
+.acceptance-date-input { display: flex; align-items: center; gap: 4px; }
+.acceptance-date-input input { min-width: 0; }
+.acceptance-date-editor small { color: var(--agv-danger); }
+@media (min-width: 1281px) {
+  .overview-project-heading .project-acceptance-date-label { display: none; }
+}
+@media (max-width: 767px) {
+  .project-acceptance-date-button, .acceptance-date-input > * { min-height: 44px; min-width: 44px; }
+}

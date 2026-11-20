@@ -1,19 +1,28 @@
-/** A person's initial in a steady colour, optionally followed by the name. Shows who did what at a glance. */
-const COLORS = [
-  "#2563eb",
-  "#0e9f6e",
-  "#c2410c",
-  "#7c3aed",
-  "#0891b2",
-  "#be185d",
-  "#4d7c0f",
-  "#b45309",
-];
+import type { CSSProperties } from "react";
+
+const personnelHues = new Map([
+  ["谭京鸿", 221], ["孙晓杰", 24], ["陆晨", 151], ["陈新杰", 270],
+  ["方国梁", 335], ["朱航宇", 187], ["江鑫", 49],
+]);
+export const usualPersonnelNames = [...personnelHues.keys()];
+
+function personHue(name: string): number {
+  const preset = personnelHues.get(name);
+  if (preset !== undefined) return preset;
+  let hash = 2166136261;
+  for (const char of name) hash = Math.imul(hash ^ char.codePointAt(0)!, 16777619);
+  return (hash >>> 0) * 360 / 2 ** 32;
+}
 
 export function personColor(name: string): string {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return COLORS[hash % COLORS.length];
+  return `hsl(${personHue(name)} 68% 36%)`;
+}
+
+export function PersonBadge({ name, count }: { name: string; count?: number }) {
+  return <span className="person-badge" style={{"--agv-person-hue": personHue(name)} as CSSProperties}>
+    <span>{name}</span>
+    {count !== undefined && <b>{count} 个</b>}
+  </span>;
 }
 
 export function PersonAvatar({

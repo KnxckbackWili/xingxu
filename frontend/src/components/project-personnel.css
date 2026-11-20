@@ -17,7 +17,21 @@
 }
 .project-personnel-button:hover { border-color: var(--agv-link); }
 .project-personnel-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; }
-.project-personnel-value { min-width: 0; overflow-wrap: anywhere; color: var(--agv-text); }
+.project-personnel-value { display: inline-flex; flex-wrap: wrap; gap: 3px; min-width: 0; color: var(--agv-text); }
+.person-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.person-badge > span { min-width: 0; overflow-wrap: anywhere; }
+.person-badge b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .project-personnel-button > .anticon { flex: none; font-size: 11px; }
 .project-personnel-editor, .project-personnel-field { display: grid; gap: 10px; min-width: 0; }
 .project-personnel-editor { margin-block: 14px 6px; }
@@ -41,8 +55,6 @@
   border-radius: var(--agv-radius);
   background: var(--agv-bg-subtle);
 }
-.project-personnel-list .person { min-width: 0; gap: 4px; }
-.project-personnel-list .person-name { white-space: normal; overflow-wrap: anywhere; }
 .project-personnel-list button {
   display: grid;
   place-items: center;

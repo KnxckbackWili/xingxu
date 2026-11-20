@@ -33,6 +33,8 @@
 
 项目人员 `personnel` 是按选择顺序保存的姓名数组，默认值为 `[]`。修改时通过 `{personnel: {from, to}}` 提交完整的原名单和新名单。姓名会去首尾空格、去重，每个姓名最多 100 个字符。
 
+新建项目可用 `expected_acceptance_date` 提交预计验收日期。项目总览和项目快照均以 `YYYY-MM-DD` 返回日期，未填写时为 `null`。修改时通过 `{expected_acceptance_date: {from, to}}` 提交原值和新值。
+
 ## 文件
 
 `POST /projects/{id}/files` 接收 multipart `file`、`owner_kind`（document/issue/visit-task/visit-check/other）、`owner_id`。其他文件不传 owner_id。关联资料、问题、进退场事务或点检项必须存在且属于这个项目。已完成的进退场事务需要先重新编辑才能变更附件；已撤场批次的附件只读，仍可下载。

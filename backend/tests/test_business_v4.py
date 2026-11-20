@@ -96,6 +96,45 @@ def test_project_personnel_validate_names_and_default_to_empty(client):
     assert snapshot(client, pid)['project']['personnel'] == []
 
 
+def test_expected_acceptance_date_is_shared_and_conflicting_edits_are_rejected(client, employee_client):
+    field = 'expected_acceptance_date'
+    pid = project(client, expected_acceptance_date='2028-02-29')
+    path = f'/api/projects/{pid}'
+    overview = client.get('/api/overview')
+    assert next(p for p in overview.json()['projects'] if p['id'] == pid)[field] == '2028-02-29'
+    change = {field: {'from': '2028-02-29', 'to': '2028-03-01'}}
+    saved = employee_client.patch(path, json=change)
+    assert saved.status_code == 200 and saved.json()[field] == '2028-03-01'
+    assert snapshot(client, pid)['project'][field] == '2028-03-01'
+    fresh = client.get('/api/overview', headers={'If-None-Match': overview.headers['etag']})
+    assert fresh.status_code == 200
+    assert next(p for p in fresh.json()['projects'] if p['id'] == pid)[field] == '2028-03-01'
+    conflict = client.patch(path, json=change)
+    assert conflict.status_code == 409
+    assert conflict.json()['detail']['current'] == '2028-03-01'
+    assert conflict.json()['detail']['changed_by'] == '测试员工'
+    unchanged = client.patch(path, json={field: {'from': '2028-03-01', 'to': '2028-03-01'}})
+    assert unchanged.json()['rev'] == saved.json()['rev']
+    history = client.get('/api/history', params={'project_id': pid}).json()
+    assert any(row['field'] == field and row['old_value'] == '2028-02-29' and row['new_value'] == '2028-03-01'
+               for row in history)
+    assert client.delete(path).status_code == 200
+    assert client.post(path + '/restore').status_code == 200
+    assert client.patch(path, json={field: {'from': '2028-03-01', 'to': None}}).json()[field] is None
+
+
+def test_expected_acceptance_date_validates_new_and_original_dates(client):
+    field = 'expected_acceptance_date'
+    pid = project(client)
+    path = f'/api/projects/{pid}'
+    assert snapshot(client, pid)['project'][field] is None
+    for invalid in ('', '2027-02-29', '2026-2-3', '20261130', '2026-12-01T00:00:00Z', '0000-01-01', True, 42):
+        assert client.post('/api/projects', json={'name': '项目', field: invalid}).status_code == 422
+        assert client.patch(path, json={field: {'from': None, 'to': invalid}}).status_code == 422
+        assert client.patch(path, json={field: {'from': invalid, 'to': None}}).status_code == 422
+    assert client.patch(path, json={field: {'from': None, 'to': '2026-12-01'}}).status_code == 200
+
+
 def test_project_amount_is_exact_nullable_and_shared(client, employee_client):
     limit = 99_999_999_999_999
     pid = project(client, status_label='验收', amount_fen=limit)

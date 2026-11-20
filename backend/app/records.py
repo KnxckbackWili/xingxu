@@ -16,7 +16,8 @@ KIND_MODELS = {'steps': ProjectStep, 'vehicles': Vehicle, 'vehicle-records': Veh
                'work': WorkItem, 'issues': Issue, 'documents': Document, 'items': Item}
 FIELDS = {
     'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注',
-                 'status_label': '项目状态', 'amount_fen': '项目金额', 'personnel': '项目人员', 'is_closed': '已结束'},
+                 'status_label': '项目状态', 'amount_fen': '项目金额', 'personnel': '项目人员',
+                 'expected_acceptance_date': '预计验收时间', 'is_closed': '已结束'},
     'steps': {'name': '逐车事务', 'chapter': '分类', 'note': '说明', 'sort_order': '顺序'},
     'vehicles': {'vehicle_no': '车辆编号', 'fleet_no': '车号', 'model': '型号', 'config_no': '配置号',
                  'commissioning_note': '调车时间记录', 'note': '备注', 'sort_order': '顺序'},
@@ -112,6 +113,17 @@ def validate_amount_fen(value):
         raise HTTPException(422, '项目金额须以整数分提交，范围为 0 至 999,999,999,999.99 元，也可留空')
 
 
+def validate_expected_acceptance_date(value):
+    if value is None:
+        return
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return
+    except (TypeError, ValueError):
+        pass
+    raise HTTPException(422, '预计验收时间应为有效的 YYYY-MM-DD 日期，也可留空')
+
+
 def normalize_personnel(value):
     if not isinstance(value, list):
         raise HTTPException(422, '项目人员须为姓名列表')
@@ -138,6 +150,8 @@ def validate_values(kind, values, *, create=False):
                 raise HTTPException(422, '勾选状态必须是 true 或 false')
         elif key == 'amount_fen':
             validate_amount_fen(value)
+        elif key == 'expected_acceptance_date':
+            validate_expected_acceptance_date(value)
         elif key == 'personnel':
             value = normalize_personnel(value)
         elif key == 'quantity':
@@ -206,6 +220,8 @@ def apply_patch(db, user, project_id, kind, row, payload):
     for field, expected in original.items():
         if field == 'amount_fen':
             validate_amount_fen(expected)
+        if field == 'expected_acceptance_date':
+            validate_expected_acceptance_date(expected)
         if field == 'personnel':
             expected = normalize_personnel(expected)
         current = json_value(getattr(row, field))

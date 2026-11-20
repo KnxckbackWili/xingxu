@@ -42,6 +42,7 @@ def upgrade() -> None:
     sa.Column('note', sa.Text(), nullable=False),
     sa.Column('status_label', sa.String(length=40), server_default='', nullable=False),
     sa.Column('amount_fen', sa.BigInteger(), nullable=True),
+    sa.Column('expected_acceptance_date', sa.String(length=10), nullable=True),
     sa.Column('personnel', sa.JSON(), server_default='[]', nullable=False),
     sa.Column('is_closed', sa.Boolean(), nullable=False),
     sa.Column('rev', sa.Integer(), nullable=False),

@@ -135,6 +135,22 @@ def test_existing_v4_adds_personnel_without_overwriting_amount_or_assignments(cl
     assert client.get(path).json()['project']['personnel'] == ['谭京鸿']
 
 
+def test_existing_v4_adds_expected_acceptance_date_without_changing_projects(client):
+    from app.db import init_db
+    res = client.post('/api/projects', json={'name': '历史项目', 'personnel': ['陆晨'], 'amount_fen': 12345})
+    path = '/api/projects/' + res.json()['id']
+    before = client.get(path).json()
+    with engine.begin() as conn:
+        conn.exec_driver_sql('ALTER TABLE projects DROP COLUMN expected_acceptance_date')
+    init_db()
+    assert client.get(path).json() == before
+    assert before['project']['expected_acceptance_date'] is None
+    change = {'expected_acceptance_date': {'from': None, 'to': '2027-06-01'}}
+    assert client.patch(path, json=change).status_code == 200
+    init_db()
+    assert client.get(path).json()['project']['expected_acceptance_date'] == '2027-06-01'
+
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

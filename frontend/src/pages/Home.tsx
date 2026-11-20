@@ -40,6 +40,8 @@ import { EditableCell } from "../components/EditableGrid";
 import ProjectTrash from "../components/ProjectTrash";
 import { ProjectStatusButton, ProjectStatusEditor, presetProjectStatuses } from "../components/ProjectStatus";
 import { ProjectAmount } from "../components/ProjectAmount";
+import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
+import { PersonBadge, usualPersonnelNames } from "../components/Person";
 import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
 import "../styles/overview-library.css";
 export function ProjectCreate({
@@ -96,6 +98,7 @@ export function ProjectCreate({
               id: uuid(),
               ...values,
               amount_fen: parseYuan(amount_yuan),
+              expected_acceptance_date: values.expected_acceptance_date || null,
               personnel: personnelNames(personnelDraft),
               vehicle_count: values.vehicle_count || 0,
             });
@@ -129,11 +132,17 @@ export function ProjectCreate({
               <Input placeholder="选填" />
             </Form.Item>
           </div>
-          <Form.Item name="amount_yuan" label="项目金额（元）" rules={[{
-            validator: async (_, value) => { parseYuan(value ?? ""); },
-          }]}>
-            <Input prefix="¥" inputMode="decimal" allowClear placeholder="选填，精确到分" />
-          </Form.Item>
+          <div className="form-two">
+            <Form.Item name="amount_yuan" label="项目金额（元）" rules={[{
+              validator: async (_, value) => { parseYuan(value ?? ""); },
+            }]}>
+              <Input prefix="¥" inputMode="decimal" allowClear placeholder="选填，精确到分" />
+            </Form.Item>
+            <Form.Item name="expected_acceptance_date" label="预计验收时间"
+              rules={[{pattern: /^\d{4}-\d{2}-\d{2}$/, message: "请输入完整日期"}]}>
+              <Input type="date" min="0001-01-01" max="9999-12-31" />
+            </Form.Item>
+          </div>
           <Form.Item name="personnelDraft" label="项目人员" rules={[{
             validator: async (_, value) => {
               const error = personnelError(value);
@@ -193,6 +202,7 @@ function OverviewFields({ project, onSaved, personnelSuggestions, onEditStatus }
     <ProjectStatusButton project={project} onEdit={onEditStatus} />
     <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
     <ProjectAmount project={project} onSaved={onSaved} />
+    <ProjectAcceptanceDate project={project} onSaved={onSaved} />
   </>;
 }
 
@@ -324,6 +334,7 @@ export default function Home() {
     [trashOpen, setTrashOpen] = useState(false);
   const [statusProject, setStatusProject] = useState<Project>();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [personFilter, setPersonFilter] = useState<string | null>(null);
   const projectSaved = (updated: Project) => {
     setData(current => current && ({ ...current, projects: current.projects.map(p =>
       p.id === updated.id && p.rev <= updated.rev ? {...p, ...updated} : p) }));
@@ -332,15 +343,23 @@ export default function Home() {
   const navigate = useNavigate();
   const query = search.trim().toLowerCase();
   const allProjects = data?.projects ?? [];
-  const personnelSuggestions = Array.from(new Set(allProjects.flatMap(p => p.personnel ?? [])));
+  const counts = new Map(usualPersonnelNames.map(name => [name, 0]));
+  let unassigned = 0;
   const customStatuses = new Set<string>();
   for (const project of allProjects) {
+    if (!project.is_closed && !project.personnel?.length) unassigned++;
     if (project.status_label && !presetProjectStatuses.includes(project.status_label)) customStatuses.add(project.status_label);
+    for (const name of new Set(project.personnel)) {
+      counts.set(name, (counts.get(name) ?? 0) + (project.is_closed ? 0 : 1));
+    }
   }
+  const personnelSuggestions = [...counts.keys()];
+  if (personFilter && !counts.has(personFilter)) counts.set(personFilter, 0);
   if (statusFilter && !presetProjectStatuses.includes(statusFilter)) customStatuses.add(statusFilter);
-  const filtered = Boolean(query) || statusFilter !== null;
+  const filtered = Boolean(query) || statusFilter !== null || personFilter !== null;
   const projects = allProjects.filter(p =>
     (statusFilter === null || (p.status_label || "") === statusFilter)
+    && (personFilter === null || (!p.is_closed && (personFilter === "" ? !p.personnel?.length : p.personnel?.includes(personFilter))))
     && [p.name, p.customer, p.contract_no].filter(Boolean).join(" ").toLowerCase().includes(query));
   const active = projects.filter((p) => !p.is_closed),
     closed = projects.filter((p) => p.is_closed);
@@ -356,6 +375,23 @@ export default function Home() {
         }
       />
       {error && data && <Alert type="warning" message={error} />}
+      {data && <section className="surface overview-workload" aria-label="人员负责项目">
+        <div className="overview-workload-title">
+          <h2>人员负责项目</h2><span>按全部进行中项目统计</span>
+        </div>
+        <div className="overview-workload-people">
+          {[...counts].map(([name, count]) =>
+            <button type="button" key={name} aria-label={`${name}负责的进行中项目，${count} 个`}
+              aria-pressed={personFilter === name} onClick={() => setPersonFilter(personFilter === name ? null : name)}>
+              <PersonBadge name={name} count={count} />
+            </button>)}
+          {(unassigned > 0 || personFilter === "") && <button type="button" className="workload-unassigned"
+            aria-label={`未分配人员的进行中项目，${unassigned} 个`} aria-pressed={personFilter === ""}
+            onClick={() => setPersonFilter(personFilter === "" ? null : "")}>
+            <span className="person-badge"><span>未分配</span><b>{unassigned} 个</b></span>
+          </button>}
+        </div>
+      </section>}
       <div className="overview-filter-bar" role="group" aria-label="筛选项目">
         <label className="overview-filter-field">
           项目状态
@@ -375,7 +411,7 @@ export default function Home() {
         <Input prefix={<SearchOutlined />}
           aria-label="搜索项目、客户或合同号" placeholder="搜索项目、客户或合同号"
           value={search} onChange={e => setSearch(e.target.value)} allowClear className="project-search" />
-        {filtered && <Button type="link" onClick={() => { setSearch(""); setStatusFilter(null); }}>清除筛选</Button>}
+        {filtered && <Button type="link" onClick={() => { setSearch(""); setStatusFilter(null); setPersonFilter(null); }}>清除筛选</Button>}
       </div>
       <section className="surface overview-surface">
         <div className="section-heading">
@@ -391,7 +427,7 @@ export default function Home() {
         ) : !active.length ? (
           <EmptyState
             title={filtered ? "没有匹配的项目" : "从第一个项目开始"}
-            description={filtered ? "试试其他状态或搜索词。" : "点击「新建项目」开始记录。"}
+            description={filtered ? "试试其他人员、状态或搜索词。" : "点击「新建项目」开始记录。"}
           />
         ) : (
           <div className="overview-list">
@@ -400,6 +436,7 @@ export default function Home() {
               <span>项目状态</span>
               <span>项目人员</span>
               <span>项目金额</span>
+              <span>预计验收时间</span>
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
               <span />
             </div>
