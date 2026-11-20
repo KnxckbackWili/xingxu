@@ -54,12 +54,17 @@
   font-size: 12px;
   cursor: pointer;
 }
-.overview-status-button[data-filled=true] {
+.overview-status-button:not([data-tone="neutral"]) {
   border: 1px solid transparent;
-  color: var(--agv-primary);
-  background: var(--agv-primary-soft);
+  color: var(--agv-status-ink);
+  background: var(--agv-status-fill);
+  font-weight: 600;
 }
-.overview-status-button:hover, .overview-status-button:focus-visible { border-color: var(--agv-primary); }
+.overview-status-button:hover, .overview-status-choices button:hover { border-color: currentColor; }
+.overview-status-button:focus-visible, .overview-status-choices button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .overview-status-button > span:not(.anticon) { text-align: left; overflow-wrap: anywhere; }
 .overview-status-button .anticon { flex: none; font-size: 10px; }
 .overview-closed-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; }
@@ -68,19 +73,23 @@
 .overview-status-editor { display: grid; gap: 8px; margin-block: 14px 6px; }
 .overview-status-editor > label { color: var(--agv-text-secondary); font-size: 13px; }
 .overview-status-editor > [role=alert] { color: var(--agv-danger); }
-.overview-status-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.overview-status-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .overview-status-choices button {
-  padding: 4px 10px;
+  padding: 4px;
   min-height: 32px;
-  border: 1px solid var(--agv-border);
+  border: 1px solid transparent;
   border-radius: var(--agv-radius);
-  color: var(--agv-text);
-  background: var(--agv-bg-container);
+  color: var(--agv-status-ink);
+  background: var(--agv-status-fill);
   font: inherit;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
-.overview-status-choices button[aria-pressed=true] { color: var(--agv-primary); border-color: var(--agv-primary); background: var(--agv-primary-soft); }
+.overview-status-choices button[aria-pressed=true] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+@media (max-width: 359px) {
+  .overview-status-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .overview-context {
   grid-column: 1/-1;

@@ -61,3 +61,30 @@ html[data-theme="dark"] {
   --agv-shadow-lg: 0 18px 48px -18px rgb(0 0 0 / 70%);
   --agv-header-surface: rgb(15 19 26 / 84%);
 }
+
+/* The overview badge and its matching picker option share a palette. */
+.project-status-tone[data-tone="slate"]  { --agv-status-ink: #414e62; --agv-status-fill: #e0e5ed; }
+.project-status-tone[data-tone="blue"]   { --agv-status-ink: #194b99; --agv-status-fill: #d5e5ff; }
+.project-status-tone[data-tone="violet"] { --agv-status-ink: #54328d; --agv-status-fill: #e5dcfc; }
+.project-status-tone[data-tone="cyan"]   { --agv-status-ink: #0d6068; --agv-status-fill: #c8f0f0; }
+.project-status-tone[data-tone="green"]  { --agv-status-ink: #176235; --agv-status-fill: #d0f1d8; }
+.project-status-tone[data-tone="amber"]  { --agv-status-ink: #7e4809; --agv-status-fill: #ffdfaa; }
+.project-status-tone[data-tone="pink"]   { --agv-status-ink: #823367; --agv-status-fill: #f8d9ee; }
+.project-status-tone[data-tone="red"]    { --agv-status-ink: #9b2725; --agv-status-fill: #ffd9d5; }
+.project-status-tone[data-tone="custom"] {
+  --agv-status-ink: hsl(var(--agv-status-hue) 52% 26%);
+  --agv-status-fill: hsl(var(--agv-status-hue) 48% 90%);
+}
+
+html[data-theme="dark"] .project-status-tone[data-tone="slate"]  { --agv-status-ink: #d8e0ed; --agv-status-fill: #354052; }
+html[data-theme="dark"] .project-status-tone[data-tone="blue"]   { --agv-status-ink: #bfdaff; --agv-status-fill: #223e68; }
+html[data-theme="dark"] .project-status-tone[data-tone="violet"] { --agv-status-ink: #e0ccff; --agv-status-fill: #46325f; }
+html[data-theme="dark"] .project-status-tone[data-tone="cyan"]   { --agv-status-ink: #a9e9ed; --agv-status-fill: #16474e; }
+html[data-theme="dark"] .project-status-tone[data-tone="green"]  { --agv-status-ink: #b2efbd; --agv-status-fill: #204d32; }
+html[data-theme="dark"] .project-status-tone[data-tone="amber"]  { --agv-status-ink: #ffda93; --agv-status-fill: #57401d; }
+html[data-theme="dark"] .project-status-tone[data-tone="pink"]   { --agv-status-ink: #f7c4e8; --agv-status-fill: #563249; }
+html[data-theme="dark"] .project-status-tone[data-tone="red"]    { --agv-status-ink: #ffc4bb; --agv-status-fill: #632e2e; }
+html[data-theme="dark"] .project-status-tone[data-tone="custom"] {
+  --agv-status-ink: hsl(var(--agv-status-hue) 56% 84%);
+  --agv-status-fill: hsl(var(--agv-status-hue) 36% 23%);
+}

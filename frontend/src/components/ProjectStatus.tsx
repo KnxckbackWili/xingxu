@@ -1,14 +1,26 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Alert, Button, Input, Modal } from "antd";
 import { DownOutlined, PlusOutlined } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
 import type { Project } from "../api/types";
 
-const suggestions = ["未进场", "调试", "联调", "试运行", "验收", "验收盖章", "售后"];
+const statusTones = new Map([
+  ["未进场", "slate"], ["调试", "blue"], ["联调", "violet"], ["试运行", "cyan"],
+  ["验收", "green"], ["验收盖章", "amber"], ["售后", "pink"], ["暂停", "red"],
+]);
+
+function customStatusStyle(label: string): CSSProperties {
+  let hash = 0;
+  for (const char of label) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  // Keep free-text labels outside the green and red ranges reserved for 验收 and 暂停.
+  return { "--agv-status-hue": 175 + hash % 135 } as CSSProperties;
+}
 
 export function ProjectStatusButton({ project, onEdit }: { project: Project; onEdit: () => void }) {
   const value = project.status_label || "";
-  return <button type="button" className="overview-status-button" data-filled={!!value}
+  const tone = statusTones.get(value) ?? (value ? "custom" : "neutral");
+  return <button type="button" className="overview-status-button project-status-tone" data-tone={tone}
+    style={tone === "custom" ? customStatusStyle(value) : undefined}
     aria-label={`${project.name}的项目状态，${value || "未设置"}`} title={value || "设置项目状态"} onClick={onEdit}>
     {!value && <PlusOutlined aria-hidden />}
     <span>{value || "设置状态"}</span>
@@ -57,8 +69,8 @@ export function ProjectStatusEditor({ project, onClose, onSaved }: {
           if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !conflict && next !== original) void save(original);
         }} />
       {tooLong && <span role="alert">项目状态最多 40 个字</span>}
-      <div role="group" aria-label="常用状态" className="overview-status-choices">{suggestions.map(status =>
-        <button type="button" key={status} disabled={saving} aria-pressed={next === status}
+      <div role="group" aria-label="常用状态" className="overview-status-choices">{Array.from(statusTones, ([status, tone]) =>
+        <button type="button" key={status} className="project-status-tone" data-tone={tone} disabled={saving} aria-pressed={next === status}
           onClick={() => setValue(status)}>{status}</button>
       )}</div>
       {error && <Alert type="error" message={error} />}

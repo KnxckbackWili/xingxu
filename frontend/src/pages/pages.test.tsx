@@ -150,7 +150,7 @@ describe("主要页面", () => {
   it("按合同号搜索时直接展示匹配的已结束项目", () => {
     vi.mocked(useSnapshot).mockReturnValue({
       data: { projects: [
-        { ...snapshot.project, is_closed: true, note: "验收单已经交付。", latest_visit: {id: "historic", sequence: 1, status: "departed", required_pending: 0} },
+        { ...snapshot.project, is_closed: true, status_label: "验收", note: "验收单已经交付。", latest_visit: {id: "historic", sequence: 1, status: "departed", required_pending: 0} },
         { ...snapshot.project, id: "other", name: "另一项目", contract_no: "HT-2", is_closed: true },
       ] },
       loading: false, error: "", refresh, setData: vi.fn(),
@@ -160,19 +160,21 @@ describe("主要页面", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "搜索项目、客户或合同号" }), { target: { value: "ht-1" } });
     expect(screen.getByRole("link", { name: /测试项目/ })).toHaveAttribute("href", "/projects/p/plan");
     expect(screen.getByText("验收单已经交付。")).toBeVisible();
+    expect(screen.getByRole("button", {name: "测试项目的项目状态，验收"})).toHaveAttribute("data-tone", "green");
     expect(screen.getByRole("link", {name: /末次登记 · 首次进场 · 已撤场/})).toHaveAttribute("href", "/projects/p/vehicles?visit=historic");
     expect(screen.queryByRole("link", { name: /另一项目/ })).not.toBeInTheDocument();
   });
   it("总览同时显示现场批次、项目办理进度和最新项目备注", () => {
     const note = "现场正在调整货架。".repeat(12) + "\n下次进场由甲方通知。";
     const p = {
-      ...snapshot.project, note,
+      ...snapshot.project, note, status_label: "暂停",
       latest_visit: {id: "visit2", sequence: 2, status: "preparing_departure", required_pending: 3},
       gaps: { vehicles: 1, work: 2, issues: 0, documents: 0, items: 0 }, totals: {vehicles: 2, vehicle_steps: 3, work: 8},
     };
     vi.mocked(useSnapshot).mockReturnValue({data: {projects: [p]}, refresh} as any);
     render(<MemoryRouter><Home /></MemoryRouter>);
     const row = within(screen.getByRole("article", {name: p.name}));
+    expect(row.getByRole("button", {name: "测试项目的项目状态，暂停"})).toHaveAttribute("data-tone", "red");
     expect(row.getByRole("link", {name: /第 2 次进场 · 撤场准备中/})).toHaveAttribute("href", "/projects/p/vehicles?visit=visit2");
     expect(row.getByText(/撤场必做待确认/)).toHaveTextContent("撤场必做待确认 3 项");
     expect(row.getByText(/项目事务已办/)).toHaveTextContent("项目事务已办 6 / 8 项");
@@ -206,14 +208,19 @@ describe("主要页面", () => {
       let editor = setup("");
       const input = editor.getByRole("textbox", {name: "项目状态"});
       const choices = within(editor.getByRole("group", {name: "常用状态"}));
-      expect(choices.getAllByRole("button").map(button => button.textContent)).toEqual([
-        "未进场", "调试", "联调", "试运行", "验收", "验收盖章", "售后",
+      expect(choices.getAllByRole("button").map(button => [button.textContent, button.dataset.tone])).toEqual([
+        ["未进场", "slate"], ["调试", "blue"], ["联调", "violet"], ["试运行", "cyan"],
+        ["验收", "green"], ["验收盖章", "amber"], ["售后", "pink"], ["暂停", "red"],
       ]);
-      fireEvent.click(choices.getByRole("button", {name: "验收盖章"}));
-      expect(input).toHaveValue("验收盖章");
+      const paused = choices.getByRole("button", {name: "暂停"});
+      fireEvent.click(paused);
+      expect(input).toHaveValue("暂停");
+      expect(paused).toHaveAttribute("aria-pressed", "true");
       fireEvent.click(editor.getByRole("button", {name: /取\s*消/}));
       expect(patch).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", {name: "测试项目的项目状态，未设置"}));
+      const unset = screen.getByRole("button", {name: "测试项目的项目状态，未设置"});
+      expect(unset).toHaveAttribute("data-tone", "neutral");
+      fireEvent.click(unset);
       editor = within(screen.getByRole("dialog"));
       const custom = editor.getByRole("textbox", {name: "项目状态"});
       fireEvent.change(custom, {target: {value: "车".repeat(41)}});
@@ -222,6 +229,22 @@ describe("主要页面", () => {
       fireEvent.click(editor.getByRole("button", {name: "保存状态"}));
       await waitFor(() => expect(patch).toHaveBeenCalledExactlyOnceWith("/projects/p", {status_label: {from: "", to: "等甲方确认入场"}}));
       await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
+    });
+    it("总览为相同的自定义状态分配一致的颜色", () => {
+      const labels = ["等待复工", "等待客户确认", "等待复工"];
+      const projects = labels.map((status_label, index) => ({
+        ...snapshot.project, id: `p${index}`, name: `项目${index}`, status_label, totals: {}, gaps: {},
+      }));
+      vi.mocked(useSnapshot).mockReturnValue({data: {projects}, refresh} as any);
+      render(<MemoryRouter><Home /></MemoryRouter>);
+      const hues = projects.map(p => {
+        const status = screen.getByRole("button", {name: `${p.name}的项目状态，${p.status_label}`});
+        expect(status).toHaveAttribute("data-tone", "custom");
+        return status.style.getPropertyValue("--agv-status-hue");
+      });
+      expect(hues[0]).not.toBe("");
+      expect(hues[0]).toBe(hues[2]);
+      expect(hues[0]).not.toBe(hues[1]);
     });
     it("已结束项目可清空状态，遇到并发修改先展示同事的修改值", async () => {
       vi.mocked(patch).mockRejectedValueOnce(new ApiError(409, {
