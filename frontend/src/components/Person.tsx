@@ -18,10 +18,9 @@ export function personColor(name: string): string {
   return `hsl(${personHue(name)} 68% 36%)`;
 }
 
-export function PersonBadge({ name, count }: { name: string; count?: number }) {
+export function PersonBadge({ name }: { name: string }) {
   return <span className="person-badge" style={{"--agv-person-hue": personHue(name)} as CSSProperties}>
     <span>{name}</span>
-    {count !== undefined && <b>{count} 个</b>}
   </span>;
 }
 

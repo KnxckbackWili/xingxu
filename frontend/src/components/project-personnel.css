@@ -31,7 +31,6 @@
   line-height: 1.6;
 }
 .person-badge > span { min-width: 0; overflow-wrap: anywhere; }
-.person-badge b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .project-personnel-button > .anticon { flex: none; font-size: 11px; }
 .project-personnel-editor, .project-personnel-field { display: grid; gap: 10px; min-width: 0; }
 .project-personnel-editor { margin-block: 14px 6px; }

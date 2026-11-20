@@ -41,7 +41,7 @@ import ProjectTrash from "../components/ProjectTrash";
 import { ProjectStatusButton, ProjectStatusEditor, presetProjectStatuses } from "../components/ProjectStatus";
 import { ProjectAmount } from "../components/ProjectAmount";
 import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
-import { PersonBadge, usualPersonnelNames } from "../components/Person";
+import { usualPersonnelNames } from "../components/Person";
 import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
 import "../styles/overview-library.css";
 export function ProjectCreate({
@@ -375,23 +375,6 @@ export default function Home() {
         }
       />
       {error && data && <Alert type="warning" message={error} />}
-      {data && <section className="surface overview-workload" aria-label="人员负责项目">
-        <div className="overview-workload-title">
-          <h2>人员负责项目</h2><span>按全部进行中项目统计</span>
-        </div>
-        <div className="overview-workload-people">
-          {[...counts].map(([name, count]) =>
-            <button type="button" key={name} aria-label={`${name}负责的进行中项目，${count} 个`}
-              aria-pressed={personFilter === name} onClick={() => setPersonFilter(personFilter === name ? null : name)}>
-              <PersonBadge name={name} count={count} />
-            </button>)}
-          {(unassigned > 0 || personFilter === "") && <button type="button" className="workload-unassigned"
-            aria-label={`未分配人员的进行中项目，${unassigned} 个`} aria-pressed={personFilter === ""}
-            onClick={() => setPersonFilter(personFilter === "" ? null : "")}>
-            <span className="person-badge"><span>未分配</span><b>{unassigned} 个</b></span>
-          </button>}
-        </div>
-      </section>}
       <div className="overview-filter-bar" role="group" aria-label="筛选项目">
         <label className="overview-filter-field">
           项目状态
@@ -405,6 +388,17 @@ export default function Home() {
             {customStatuses.size > 0 && <optgroup label="自定义状态">
               {[...customStatuses].sort((a, b) => a.localeCompare(b, "zh-CN")).map(status =>
                 <option key={status} value={`s:${status}`}>{status}</option>)}
+            </optgroup>}
+          </select>
+        </label>
+        <label className="overview-filter-field">
+          人员
+          <select aria-label="按项目人员筛选" value={personFilter === null ? "all" : `p:${personFilter}`}
+            onChange={e => setPersonFilter(e.target.value === "all" ? null : e.target.value.slice(2))}>
+            <option value="all">全部人员</option>
+            {data && <optgroup label="进行中项目数">
+              {[...counts].map(([name, count]) => <option key={name} value={`p:${name}`}>{name} · {count} 个</option>)}
+              {(unassigned > 0 || personFilter === "") && <option value="p:">未分配人员 · {unassigned} 个</option>}
             </optgroup>}
           </select>
         </label>
