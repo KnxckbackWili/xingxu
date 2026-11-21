@@ -4,6 +4,13 @@ export type User = Row & {
   display_name: string;
   role: "admin" | "employee";
 };
+export const visaStatuses = ["待办理", "办理中", "已出签", "免签", "未获签"] as const;
+export type VisaRecord = {
+  person: string;
+  destination: string;
+  status: (typeof visaStatuses)[number];
+  valid_until: string | null;
+};
 export type Project = Row & {
   name: string;
   contract_no: string;
@@ -13,6 +20,7 @@ export type Project = Row & {
   amount_fen?: number | null;
   expected_acceptance_date?: string | null;
   personnel?: string[];
+  visa_records?: VisaRecord[];
   is_closed: boolean;
   rev: number;
 };
@@ -57,6 +65,7 @@ export const labels: Record<string, string> = {
   amount_fen: "项目金额",
   expected_acceptance_date: "预计验收时间",
   personnel: "项目人员",
+  visa_records: "签证情况",
   phase: "进退场分组",
   sequence: "进场次数",
   check_key: "检查项标识",

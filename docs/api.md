@@ -33,6 +33,8 @@
 
 项目人员 `personnel` 是按选择顺序保存的姓名数组，默认值为 `[]`。修改时通过 `{personnel: {from, to}}` 提交完整的原名单和新名单。姓名会去首尾空格、去重，每个姓名最多 100 个字符。
 
+项目创建、总览和快照支持 `visa_records`，默认为空数组。项目可登记至多 100 条签证，同一人员和目的地组合在项目中唯一。各条记录包含 `person`、`destination`、`status` 和 `valid_until`。人员和目的地各限 1–100 个字符，状态支持「待办理」「办理中」「已出签」「免签」「未获签」，有效期为 `YYYY-MM-DD` 或 `null`。通过 `{visa_records: {from, to}}` 提交完整的原列表和新列表。调整项目人员名单会保留已登记的签证。
+
 新建项目可用 `expected_acceptance_date` 提交预计验收日期。项目总览和项目快照均以 `YYYY-MM-DD` 返回日期，未填写时为 `null`。修改时通过 `{expected_acceptance_date: {from, to}}` 提交原值和新值。
 
 ## 文件

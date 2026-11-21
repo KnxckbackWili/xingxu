@@ -151,6 +151,22 @@ def test_existing_v4_adds_expected_acceptance_date_without_changing_projects(cli
     assert client.get(path).json()['project']['expected_acceptance_date'] == '2027-06-01'
 
 
+def test_existing_v4_adds_visa_records_without_changing_projects(client):
+    from app.db import init_db
+    created = client.post('/api/projects', json={'name': '历史项目', 'personnel': ['陆晨'], 'vehicle_count': 1})
+    path = '/api/projects/' + created.json()['id']
+    original = client.get(path).json()
+    with engine.begin() as conn:
+        conn.exec_driver_sql('ALTER TABLE projects DROP COLUMN visa_records')
+    init_db()
+    assert client.get(path).json() == original
+    assert original['project']['visa_records'] == []
+    entries = [{'person': '陆晨', 'destination': '越南', 'status': '办理中', 'valid_until': None}]
+    assert client.patch(path, json={'visa_records': {'from': [], 'to': entries}}).status_code == 200
+    init_db()
+    assert client.get(path).json()['project']['visa_records'] == entries
+
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup
@@ -166,9 +182,12 @@ def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     assert not path.exists() and db.scalar(select(TemplateRow.id)) is not None
     assert db.query(Template).filter_by(name='旧模板').first() is None
 
-def test_encrypted_backup_and_staged_restore(client):
+def test_encrypted_backup_and_staged_restore(client, tmp_path):
     from app import config
-    from app.services import backup_crypto as codec
+    from app.services.restore_bootstrap import apply_pending_restore
+    entries = [{'person': '陆晨', 'destination': '越南', 'status': '已出签', 'valid_until': '2028-02-29'}]
+    project = client.post('/api/projects', json={'name': '签证备份项目', 'visa_records': entries})
+    assert project.status_code == 201
     r=client.put('/api/system/backup-encryption',json={'passphrase':'TestingBackupPassword123!'})
     assert r.status_code==200,r.text
     r=client.post('/api/system/backups',json={'label':'test'})
@@ -179,7 +198,12 @@ def test_encrypted_backup_and_staged_restore(client):
     if config.DATABASE_URL.startswith('sqlite'):
         r=client.post('/api/system/restore?confirm=RESTORE',files={'file':(filename,data)},data={'passphrase':'TestingBackupPassword123!'})
         assert r.status_code==200,r.text
-        pending=config.DATA_DIR/'restore-pending.tar.gz';assert pending.exists();pending.unlink()
+        pending = config.DATA_DIR / 'restore-pending.tar.gz'
+        pending.replace(tmp_path / pending.name)
+        assert apply_pending_restore(tmp_path)
+        with sqlite3.connect(tmp_path / 'agvpm.db') as restored:
+            stored = restored.execute('SELECT visa_records FROM projects WHERE id = ?', (project.json()['id'],)).fetchone()
+            assert json.loads(stored[0]) == entries
 
 def test_update_status_preserves_protocol(client):
     r=client.get('/api/system/updates')

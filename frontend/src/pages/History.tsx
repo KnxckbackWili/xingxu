@@ -81,9 +81,16 @@ export default function History() {
       message.error((e as Error).message);
     }
   };
-  const display = (v: any, field: string) => {
+  const display = (v: any, field: string, other: any) => {
     if (field === "amount_fen") return v == null ? "未填写" : "¥" + formatYuan(v);
     if (field === "personnel" && Array.isArray(v)) return v.join("、") || "未设置";
+    if (field === "visa_records" && Array.isArray(v)) {
+      const changed = v.filter(record => !Array.isArray(other) || !other.some(same =>
+        same.person === record.person && same.destination === record.destination &&
+        same.status === record.status && same.valid_until === record.valid_until));
+      return changed.map(record => [record.person, record.destination, record.status,
+        record.valid_until && `有效至 ${record.valid_until}`].filter(Boolean).join(" · ")).join("；") || "未登记";
+    }
     if (v === null || v === undefined || v === "") return "空";
     if (typeof v === "boolean") return v ? "是" : "否";
     if (typeof v === "object") return JSON.stringify(v);
@@ -146,9 +153,9 @@ export default function History() {
                 </div>
                 {r.action === "update" && (
                   <p className="history-change">
-                    <del>{display(r.old_value, r.field)}</del>
+                    <del>{display(r.old_value, r.field, r.new_value)}</del>
                     <span>→</span>
-                    <span>{display(r.new_value, r.field)}</span>
+                    <span>{display(r.new_value, r.field, r.old_value)}</span>
                   </p>
                 )}
                 <small>

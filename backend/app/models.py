@@ -35,6 +35,7 @@ class Project(Record, Base):
     amount_fen = Column(BigInteger, nullable=True)
     expected_acceptance_date = Column(String(10), nullable=True)
     personnel = Column(JSON, nullable=False, default=list, server_default='[]')
+    visa_records = Column(JSON, nullable=False, default=list, server_default='[]')
     is_closed = Column(Boolean, nullable=False, default=False)
     rev = Column(Integer, nullable=False, default=1)
     vehicle_document_rules = Column(JSON, nullable=False, default=list)

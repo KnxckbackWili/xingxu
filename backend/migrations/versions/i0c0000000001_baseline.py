@@ -44,6 +44,7 @@ def upgrade() -> None:
     sa.Column('amount_fen', sa.BigInteger(), nullable=True),
     sa.Column('expected_acceptance_date', sa.String(length=10), nullable=True),
     sa.Column('personnel', sa.JSON(), server_default='[]', nullable=False),
+    sa.Column('visa_records', sa.JSON(), server_default='[]', nullable=False),
     sa.Column('is_closed', sa.Boolean(), nullable=False),
     sa.Column('rev', sa.Integer(), nullable=False),
     sa.Column('vehicle_document_rules', sa.JSON(), nullable=False),

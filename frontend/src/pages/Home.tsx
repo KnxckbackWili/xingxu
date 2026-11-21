@@ -43,6 +43,7 @@ import { ProjectAmount } from "../components/ProjectAmount";
 import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { usualPersonnelNames } from "../components/Person";
 import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
+import { ProjectVisas } from "../components/ProjectVisas";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
@@ -240,6 +241,7 @@ function ProjectContext({ project, onSaved }: OverviewRowProps) {
   const totalWork = project.totals?.work || 0;
   const totalVehicles = project.totals?.vehicles || 0;
   return <div className="overview-context">
+    <ProjectVisas project={project} onSaved={onSaved} compact />
     <OverviewNote project={project} onSaved={onSaved} />
     {!project.is_closed && visit && visit.status !== "departed" && visit.required_pending > 0 && <span>
       {visit.status === "preparing_departure" ? "撤场" : "进场"}必做待确认 <b>{visit.required_pending}</b> 项

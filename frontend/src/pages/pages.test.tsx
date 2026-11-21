@@ -266,6 +266,30 @@ describe("主要页面", () => {
     expect(rows()).toEqual(["甲项目"]);
   });
 
+  it("总览只在已登记的项目上显示可打开的签证摘要", async () => {
+    const overseas = {...snapshot.project, name: "海外调试", visa_records: [
+      {person: "周工", destination: "越南", status: "办理中", valid_until: null},
+    ]};
+    vi.mocked(useSnapshot).mockReturnValue({data: {projects: [overseas, {...snapshot.project, id: "d", name: "国内调试"}]}, refresh} as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    expect(within(screen.getByRole("article", {name: "国内调试"})).queryByText("签证情况")).toBeNull();
+    const summary = within(screen.getByRole("article", {name: "海外调试"})).getByRole("button", {name: /签证情况/});
+    expect(summary).toHaveTextContent("越南");
+    expect(summary).toHaveTextContent("办理中");
+    fireEvent.click(summary);
+    fireEvent.click(await screen.findByRole("button", {name: /编辑周工前往越南/}));
+    expect(screen.getByLabelText("目的地")).toHaveValue("越南");
+  });
+
+  it("项目更多菜单可为首次出国直接登记签证", async () => {
+    project("plan");
+    fireEvent.click(screen.getByRole("button", {name: "项目更多操作"}));
+    fireEvent.click(await screen.findByRole("menuitem", {name: "签证情况"}));
+    const form = within(await screen.findByRole("dialog", {name: /登记签证/}));
+    expect(form.getByLabelText("出行人员")).toHaveValue("");
+    expect(form.getByRole("button", {name: "保存签证"})).toBeDisabled();
+  });
+
   it("尚未登记进场且没有车辆环节时，只显示实际台数", () => {
     vi.mocked(useSnapshot).mockReturnValue({data:{projects:[{
       ...snapshot.project, totals: {vehicles: 4, vehicle_steps: 0}, gaps: {}, latest_visit: null,
@@ -751,6 +775,18 @@ describe("主要页面", () => {
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/projects/p/work/w/restore"),
     );
+  });
+  it("操作记录显示人员和目的地，只列出本次改变的签证", async () => {
+    const visa = {person: "江鑫", destination: "越南", status: "办理中", valid_until: null};
+    const retained = {...visa, person: "陆晨"};
+    vi.mocked(api).mockImplementation(async path => path.startsWith("/history") ? {items: [{
+      seq: 2, action: "update", kind: "project", field: "visa_records", row_label: "海外项目",
+      old_value: [retained, visa], new_value: [retained, {...visa, status: "已出签", valid_until: "2028-06-01"}],
+    }]} : {projects: []});
+    render(<MemoryRouter><History /></MemoryRouter>);
+    expect(await screen.findByText("江鑫 · 越南 · 办理中")).toBeVisible();
+    expect(screen.getByText("江鑫 · 越南 · 已出签 · 有效至 2028-06-01")).toBeVisible();
+    expect(screen.queryByText(/陆晨/)).toBeNull();
   });
   it("设置默认读取管理员账号列表", async () => {
     render(<Settings />);

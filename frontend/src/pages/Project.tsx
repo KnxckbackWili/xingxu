@@ -66,6 +66,7 @@ import VehicleBatchModel from "../components/VehicleBatchModel";
 import { ProjectAmount } from "../components/ProjectAmount";
 import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { ProjectPersonnel } from "../components/ProjectPersonnel";
+import { ProjectVisaEditor, ProjectVisas } from "../components/ProjectVisas";
 import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
 import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
@@ -99,6 +100,7 @@ export default function ProjectPage({ user }: { user: User }) {
   const closingIssues = useRef(new Set<string>());
   const [issueCloseStates, setIssueCloseStates] = useState<VehicleIssueClosing["states"]>({});
   const [editingProject, setEditingProject] = useState(false);
+  const [editingVisas, setEditingVisas] = useState(false);
   const projectEditor = useRef<HTMLDivElement>(null);
   const projectEdits = useRef(new Set<Promise<void>>());
   const navigate = useNavigate();
@@ -120,6 +122,7 @@ export default function ProjectPage({ user }: { user: User }) {
   useEffect(() => {
     setVehicle(undefined);
     setEditingProject(false);
+    setEditingVisas(false);
     setVehicleSearch("");
     setVehicleTools(false);
     setIssue(undefined);
@@ -308,6 +311,7 @@ export default function ProjectPage({ user }: { user: User }) {
             {project.customer && <span><AppstoreOutlined aria-hidden="true" />{project.customer}</span>}
             {project.contract_no && <span><FileTextOutlined aria-hidden="true" />合同号 {project.contract_no}</span>}
             <span><CarOutlined aria-hidden="true" />{d.vehicles.length} 台车辆</span>
+            <ProjectVisas project={project} onSaved={projectSaved} compact />
           </div>
           {project.note?.trim() && <div className="project-header-note">
             <span>项目备注</span><p>{project.note}</p>
@@ -333,6 +337,7 @@ export default function ProjectPage({ user }: { user: User }) {
                   label: project.is_closed ? "设为进行中" : "结束项目",
                 },
                 { key: "edit", label: "编辑项目信息" },
+                { key: "visas", label: "签证情况" },
                 { key: "export", label: "导出整个项目" },
                 { key: "delete", label: "删除项目", danger: true },
               ],
@@ -349,6 +354,7 @@ export default function ProjectPage({ user }: { user: User }) {
                     .then(() => refresh(true))
                     .catch((e) => message.error(e.message));
                 if (key === "edit") setEditingProject(true);
+                if (key === "visas") setEditingVisas(true);
                 if (key === "delete")
                   Modal.confirm({
                     title: "删除整个项目？",
@@ -615,8 +621,11 @@ export default function ProjectPage({ user }: { user: User }) {
           <ProjectAmount project={project} onSaved={projectSaved} />
           <ProjectAcceptanceDate project={project} onSaved={projectSaved} />
           <ProjectPersonnel project={project} onSaved={projectSaved} />
+          <ProjectVisas project={project} onSaved={projectSaved} />
         </div>
       </Modal>
+      {editingVisas && <ProjectVisaEditor key={project.id} project={project} onSaved={projectSaved}
+        onClose={() => setEditingVisas(false)} />}
       <Drawer
         title="逐车事务"
         open={manageSteps}

@@ -17,7 +17,7 @@ KIND_MODELS = {'steps': ProjectStep, 'vehicles': Vehicle, 'vehicle-records': Veh
 FIELDS = {
     'projects': {'name': '项目名称', 'contract_no': '合同号', 'customer': '客户', 'note': '备注',
                  'status_label': '项目状态', 'amount_fen': '项目金额', 'personnel': '项目人员',
-                 'expected_acceptance_date': '预计验收时间', 'is_closed': '已结束'},
+                 'expected_acceptance_date': '预计验收时间', 'visa_records': '签证情况', 'is_closed': '已结束'},
     'steps': {'name': '逐车事务', 'chapter': '分类', 'note': '说明', 'sort_order': '顺序'},
     'vehicles': {'vehicle_no': '车辆编号', 'fleet_no': '车号', 'model': '型号', 'config_no': '配置号',
                  'commissioning_note': '调车时间记录', 'note': '备注', 'sort_order': '顺序'},
@@ -113,7 +113,7 @@ def validate_amount_fen(value):
         raise HTTPException(422, '项目金额须以整数分提交，范围为 0 至 999,999,999,999.99 元，也可留空')
 
 
-def validate_expected_acceptance_date(value):
+def validate_optional_date(value, label):
     if value is None:
         return
     try:
@@ -121,7 +121,7 @@ def validate_expected_acceptance_date(value):
             return
     except (TypeError, ValueError):
         pass
-    raise HTTPException(422, '预计验收时间应为有效的 YYYY-MM-DD 日期，也可留空')
+    raise HTTPException(422, f'{label}应为有效的 YYYY-MM-DD 日期，也可留空')
 
 
 def normalize_personnel(value):
@@ -133,6 +133,31 @@ def normalize_personnel(value):
             raise HTTPException(422, '人员姓名须为 1 到 100 字的文字')
         names.append(name.strip())
     return list(dict.fromkeys(names))
+
+
+def normalize_visa_records(value):
+    if not isinstance(value, list) or len(value) > 100:
+        raise HTTPException(422, '签证情况须为列表，每个项目最多填写 100 条')
+    records = []
+    seen = set()
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) != {'person', 'destination', 'status', 'valid_until'}:
+            raise HTTPException(422, '每条签证记录须包含人员、目的地、办理状态和有效期四个栏目')
+        record = entry.copy()
+        for key, label in [('person', '人员姓名'), ('destination', '目的地')]:
+            text = record[key]
+            if not isinstance(text, str) or not 1 <= len(text.strip()) <= 100:
+                raise HTTPException(422, f'{label}须为 1 到 100 字的文字')
+            record[key] = text.strip()
+        if record['status'] not in ('待办理', '办理中', '已出签', '免签', '未获签'):
+            raise HTTPException(422, '请选择有效的签证办理状态')
+        validate_optional_date(record['valid_until'], '签证有效期')
+        key = (record['person'], record['destination'])
+        if key in seen:
+            raise HTTPException(422, '同一人员在同一目的地只能填写一条签证记录')
+        seen.add(key)
+        records.append(record)
+    return records
 
 
 def validate_values(kind, values, *, create=False):
@@ -151,9 +176,11 @@ def validate_values(kind, values, *, create=False):
         elif key == 'amount_fen':
             validate_amount_fen(value)
         elif key == 'expected_acceptance_date':
-            validate_expected_acceptance_date(value)
+            validate_optional_date(value, '预计验收时间')
         elif key == 'personnel':
             value = normalize_personnel(value)
+        elif key == 'visa_records':
+            value = normalize_visa_records(value)
         elif key == 'quantity':
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
                 raise HTTPException(422, '数量必须是大于等于零的数值')
@@ -221,9 +248,11 @@ def apply_patch(db, user, project_id, kind, row, payload):
         if field == 'amount_fen':
             validate_amount_fen(expected)
         if field == 'expected_acceptance_date':
-            validate_expected_acceptance_date(expected)
+            validate_optional_date(expected, '预计验收时间')
         if field == 'personnel':
             expected = normalize_personnel(expected)
+        if field == 'visa_records':
+            expected = normalize_visa_records(expected)
         current = json_value(getattr(row, field))
         if field not in BOOL_FIELDS and current != expected:
             last = db.query(ChangeLog).filter(ChangeLog.row_id == row.id, ChangeLog.field == field).order_by(ChangeLog.seq.desc()).first()

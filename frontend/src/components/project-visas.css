@@ -1,0 +1,84 @@
+.project-visas {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-self: start;
+  gap: 5px 7px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--agv-border-soft);
+  border-radius: var(--agv-radius);
+  background: var(--agv-bg-subtle);
+  color: var(--agv-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.project-visas.is-compact { background: transparent; }
+.project-visas:hover, .visa-records button:hover { border-color: var(--agv-link); }
+.visa-label, .visa-empty, .visa-who { display: inline-flex; align-items: center; gap: 5px; }
+.visa-label { color: var(--agv-text-secondary); white-space: nowrap; font-size: 12px; }
+.visa-empty { color: var(--agv-link); }
+.visa-destination, .visa-who { min-width: 0; overflow-wrap: anywhere; }
+.visa-status {
+  display: inline-block;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--agv-text-secondary);
+  background: var(--agv-neutral-soft);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.visa-status[data-status="待办理"] { color: var(--agv-warning); background: var(--agv-warning-soft); }
+.visa-status[data-status="办理中"] { color: var(--agv-primary); background: var(--agv-primary-soft); }
+.visa-status[data-status="已出签"], .visa-status[data-status="免签"] { color: var(--agv-success); background: var(--agv-success-soft); }
+.visa-status[data-status="已过期"], .visa-status[data-status="未获签"] { color: var(--agv-danger); background: var(--agv-danger-soft); }
+.visa-records { display: grid; gap: 5px; margin: 14px 0 0; padding: 0; list-style: none; }
+.visa-records button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 5px 9px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--agv-border-soft);
+  border-radius: var(--agv-radius);
+  background: var(--agv-bg-container);
+  color: var(--agv-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.visa-who { flex: 1 1 130px; flex-wrap: wrap; }
+.visa-records time, .visa-records button > .anticon { color: var(--agv-text-secondary); font-size: 12px; }
+.visa-form { display: grid; gap: 12px; padding-top: 10px; }
+.visa-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.visa-fields label { display: grid; align-content: start; gap: 4px; min-width: 0; color: var(--agv-text-secondary); font-size: 13px; }
+.visa-fields input, .visa-fields select { min-width: 0; min-height: 36px; width: 100%; }
+.visa-fields select {
+  border: 1px solid var(--agv-border);
+  border-radius: var(--agv-radius);
+  padding-inline: 8px;
+  background: var(--agv-bg-container);
+  color: var(--agv-text);
+  font: inherit;
+}
+.visa-form small, .visa-remove-prompt { color: var(--agv-danger); }
+.visa-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.visa-remove { margin-inline-end: auto; }
+.project-visas:focus-visible, .visa-records button:focus-visible, .visa-fields select:focus-visible {
+  outline: 2px solid var(--agv-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .project-visas, .visa-fields input, .visa-fields select, .visa-actions button { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .visa-fields { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .visa-records time { order: 1; flex-basis: 100%; }
+}

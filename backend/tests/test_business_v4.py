@@ -96,6 +96,58 @@ def test_project_personnel_validate_names_and_default_to_empty(client):
     assert snapshot(client, pid)['project']['personnel'] == []
 
 
+def test_project_visas_cover_different_people_destinations_and_concurrent_edits(client, employee_client):
+    original = [{'person': '李工', 'destination': '巴西', 'status': '待办理', 'valid_until': None}]
+    pid = project(client, personnel=['李工'], visa_records=[{**original[0], 'destination': ' 巴西 '}])
+    path = f'/api/projects/{pid}'
+    assert snapshot(client, pid)['project']['visa_records'] == original
+    first = client.get('/api/overview')
+    updated = [
+        {**original[0], 'status': '已出签', 'valid_until': '2028-02-29'},
+        {**original[0], 'destination': '波兰', 'status': '办理中'},
+        {**original[0], 'person': '支援人员', 'status': '免签'},
+    ]
+    change = {'visa_records': {'from': original, 'to': updated}}
+    saved = employee_client.patch(path, json=change)
+    assert saved.status_code == 200 and saved.json()['visa_records'] == updated
+    fresh = client.get('/api/overview', headers={'If-None-Match': first.headers['etag']})
+    assert fresh.status_code == 200
+    assert next(row for row in fresh.json()['projects'] if row['id'] == pid)['visa_records'] == updated
+    stale = client.patch(path, json={'visa_records': {'from': original, 'to': []}})
+    assert stale.status_code == 409
+    assert stale.json()['detail']['current'] == updated and stale.json()['detail']['changed_by'] == '测试员工'
+    same = client.patch(path, json={'visa_records': {'from': updated, 'to': updated}})
+    assert same.json()['rev'] == saved.json()['rev']
+    history = client.get('/api/history', params={'project_id': pid}).json()
+    assert any(row['field'] == 'visa_records' and row['old_value'] == original and row['new_value'] == updated
+               for row in history)
+    assert client.patch(path, json={'personnel': {'from': ['李工'], 'to': []}}).json()['visa_records'] == updated
+    assert client.delete(path).status_code == 200
+    assert client.post(path + '/restore').status_code == 200
+    assert snapshot(client, pid)['project']['visa_records'] == updated
+    assert client.patch(path, json={'visa_records': {'from': updated, 'to': []}}).json()['visa_records'] == []
+
+
+def test_project_visas_validate_dates_unique_travelers_and_exact_fields(client):
+    pid = project(client)
+    path = f'/api/projects/{pid}'
+    row = {'person': '陆晨', 'destination': '阿联酋', 'status': '未获签', 'valid_until': None}
+    invalid_values = [
+        None, {}, [None], [row, {**row, 'person': ' 陆晨 '}], [dict(row, trip='one')],
+        [{k: v for k, v in row.items() if k != 'destination'}],
+        [{**row, 'person': ' '}], [{**row, 'person': 2}], [{**row, 'destination': 'x' * 101}],
+        [{**row, 'status': '已过期'}], [{**row, 'status': []}],
+        [{**row, 'valid_until': '2027-02-29'}], [{**row, 'valid_until': '20280101'}],
+        [dict(row, destination=str(index)) for index in range(101)],
+    ]
+    for invalid in invalid_values:
+        assert client.post('/api/projects', json={'name': '签证测试', 'visa_records': invalid}).status_code == 422
+        assert client.patch(path, json={'visa_records': {'from': [], 'to': invalid}}).status_code == 422
+        assert client.patch(path, json={'visa_records': {'from': invalid, 'to': [row]}}).status_code == 422
+    assert snapshot(client, pid)['project']['visa_records'] == []
+    assert client.patch(path, json={'visa_records': {'from': [], 'to': [row]}}).status_code == 200
+
+
 def test_expected_acceptance_date_is_shared_and_conflicting_edits_are_rejected(client, employee_client):
     field = 'expected_acceptance_date'
     pid = project(client, expected_acceptance_date='2028-02-29')
