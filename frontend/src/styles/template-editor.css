@@ -73,6 +73,7 @@
 .template-outline-toolbar > .ant-btn:first-child {
   flex: 1;
 }
+.template-outline-toolbar > .ant-btn + .ant-btn { color: var(--agv-text-secondary); }
 .template-outline nav {
   flex: 1;
   min-height: 0;
@@ -293,6 +294,7 @@
     display: inline-flex;
     margin: 8px 12px 0;
     min-height: 44px;
+    scroll-margin-top: 64px;
   }
   .template-outline-row {
     grid-template-columns: 44px minmax(0, 1fr) 44px 44px;

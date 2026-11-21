@@ -1,0 +1,33 @@
+.template-library .template-library-context { margin-block: 8px 12px; }
+.template-library .template-card { gap: 12px; padding: 16px 18px 8px; }
+.template-library .template-description { min-height: 0; margin: 0; }
+.template-library .template-counts { padding-block: 8px; margin: auto 0 0; }
+.template-library .template-counts > span { flex-flow: row wrap; align-items: baseline; gap: 2px 4px; }
+.template-library .template-actions { margin-top: -6px; }
+.model-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.model-filters > .ant-input-affix-wrapper { width: min(22rem, 100%); }
+.model-filters select {
+  min-height: 36px;
+  padding-inline: 9px;
+  background: var(--agv-bg-container);
+  color: var(--agv-text);
+  border: 1px solid var(--agv-border);
+  border-radius: var(--agv-radius);
+  font: inherit;
+}
+.model-filters select:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 2px; }
+.model-library .surface > .add-row { padding-block: 8px; margin: 0; border-top: 0; border-bottom: 1px solid var(--agv-border-soft); }
+.model-status { display: inline-flex; min-height: 32px; align-items: center; gap: 8px; white-space: nowrap; color: var(--agv-text-secondary); font-size: 13px; }
+.model-status .ant-switch-checked { background-color: var(--agv-success); }
+.model-card-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.model-card-summary .cell-button { color: var(--agv-text); font-weight: 600; }
+.model-card-note { grid-column: 1/-1; color: var(--agv-text-secondary); overflow-wrap: anywhere; margin: 0; }
+.model-library .mobile-record:has(details[open]) .model-card-note { display: none; }
+@media (max-width: 700px) {
+  .template-library .template-library-tools { flex-wrap: nowrap; gap: 8px; }
+  .template-library .template-search, .model-filters > .ant-input-affix-wrapper { flex: 1 1 0; min-width: 0; }
+  .template-library .template-import { flex: none; margin: 0; }
+  .template-library .template-import .ant-btn { padding-inline: 9px; }
+  .model-filters > .ant-input-affix-wrapper, .model-filters select { min-height: 44px; }
+  .model-status .ant-switch::before { content: ""; position: absolute; inset: 50% -4px auto; height: 44px; transform: translateY(-50%); }
+}

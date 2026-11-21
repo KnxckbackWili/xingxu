@@ -38,7 +38,7 @@ export function PageTitle({
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>
-      <div className="title-actions">{actions}</div>
+      {actions && <div className="title-actions">{actions}</div>}
     </div>
   );
 }
@@ -127,6 +127,7 @@ export function CheckButton({
 }
 export function Toolbar({
   only,
+  onlyLabel = "只看没做的",
   setOnly,
   exportPath,
   importPath,
@@ -134,6 +135,7 @@ export function Toolbar({
   extra,
 }: {
   only: boolean;
+  onlyLabel?: string;
   setOnly: (v: boolean) => void;
   exportPath: string;
   importPath?: string;
@@ -155,7 +157,7 @@ export function Toolbar({
         >
           <i />
         </span>
-        <span>只看没做的</span>
+        <span>{onlyLabel}</span>
       </button>
       <div className="toolbar-actions">
         {extra}

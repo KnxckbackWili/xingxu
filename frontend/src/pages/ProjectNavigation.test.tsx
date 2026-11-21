@@ -92,9 +92,9 @@ it('首页项目事务缺口直接进入项目一次的待办筛选', () => {
   mockSnapshot.mockReturnValue({ data: { projects: [{ ...sample.project, gaps: { work: 1 }, totals: {}, details: { work: [{ id: 'w1', label: '部署调度' }] } }] }, loading: false, error: '', refresh: vi.fn(), setData: vi.fn() });
   const router = createMemoryRouter([{ path: '/', element: <Home /> }]);
   render(<RouterProvider router={router} />);
-  const links = screen.getAllByRole('link', { name: /1\s*项待执行/ });
-  for (const link of links) expect(link).toHaveAttribute('href', '/projects/p1/plan?pending=1&scope=project');
-  expect(screen.getAllByText('项目事务').length).toBeGreaterThan(0);
+  const link = screen.getByRole('link', { name: '入口验收，项目事务，1 项待执行' });
+  expect(link).toHaveAttribute('href', '/projects/p1/plan?pending=1&scope=project');
+  expect(link).toHaveTextContent('待办事务1');
 });
 
 it('普通成员可以删除项目，确认前不发送删除请求，成功后返回总览', async () => {

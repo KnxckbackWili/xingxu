@@ -23,10 +23,14 @@ it("只加载当前工作表，切换表格时不重新请求，下载指向原�
   expect(screen.getByRole("link", {name: "下载原文件"})).toHaveAttribute("href", "/api/files/sample");
   expect(screen.getByText("AGV-001")).toBeVisible();
   expect(screen.queryByText("AC-2")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox", {name: "工作表"}), {target: {value: "1"}});
+  expect(screen.getByRole("button", {name: "上一个工作表"})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", {name: "下一个工作表"}));
   expect(screen.queryByText("AGV-001")).not.toBeInTheDocument();
   expect(within(screen.getByRole("table")).getByText("AC-2")).toBeVisible();
   expect(screen.getByText(/预览仅显示部分内容/)).toBeVisible();
+  expect(screen.getByRole("button", {name: "下一个工作表"})).toBeDisabled();
+  fireEvent.change(screen.getByRole("combobox", {name: "工作表"}), {target: {value: "0"}});
+  expect(within(screen.getByRole("table")).getByText("AGV-001")).toBeVisible();
   expect(api).toHaveBeenCalledTimes(1);
 });
 

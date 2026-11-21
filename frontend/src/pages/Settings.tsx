@@ -18,13 +18,9 @@ export default function Settings() {
   const [tab, setTab] = useState("users");
   return (
     <>
-      <PageTitle
-        eyebrow="系统管理"
-        title="设置"
-        description="管理团队账号，妥善备份，保持系统更新。"
-      />
+      <PageTitle title="设置" />
       <section className="surface settings-surface">
-        <nav className="project-tabs">
+        <nav className="project-tabs" aria-label="设置分类">
           {[
             ["users", "账号"],
             ["backup", "备份"],
@@ -34,6 +30,7 @@ export default function Settings() {
             <button
               key={k}
               className={tab === k ? "active" : ""}
+              aria-current={tab === k ? "page" : undefined}
               onClick={() => setTab(k)}
             >
               {l}
@@ -74,7 +71,7 @@ function Users() {
   return (
     <>
       <div className="settings-toolbar">
-        <p className="muted">员工可编辑全部项目；管理员还可以使用系统设置。</p>
+        <h2>团队账号 <span className="count-label">{rows.length}</span></h2>
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -86,6 +83,15 @@ function Users() {
       {error && <Alert type="error" message={error} />}
       <EditableGrid
         rows={rows}
+        mobileOverview={{
+          detailsLabel: "管理账号",
+          hiddenFields: ["username"],
+          render: r => <div className="settings-account-summary">
+            <div><strong>{r.display_name}</strong><small>{r.username}</small></div>
+            <span>{r.role === "admin" ? "管理员" : "员工"}</span>
+            <span className="account-state" data-enabled={r.is_active}>{r.is_active ? "已启用" : "已停用"}</span>
+          </div>,
+        }}
         columns={[
           {
             key: "username",
@@ -168,7 +174,7 @@ function Users() {
           >
             <Input.Password />
           </Form.Item>
-          <Form.Item name="role" label="角色">
+          <Form.Item name="role" label="角色" extra="员工可编辑项目，管理员还可以管理账号和系统设置。">
             <Select
               options={[
                 { value: "employee", label: "员工" },
@@ -227,15 +233,17 @@ function Backups() {
       <div className="settings-intro">
         <DatabaseOutlined />
         <div>
-          <h2>把项目好好保存下来</h2>
-          <p>备份包含数据库和项目文件，下载后请放在独立、安全的位置。</p>
+          <h2>数据备份</h2>
+          <p>备份包含数据库和上传文件，恢复时需要对应的口令。</p>
         </div>
       </div>
       {error && <Alert type="error" message={error} />}
+      {data?.encryption?.configured === false && <Alert type="info" showIcon message="首次备份前，请先设置备份口令。" />}
       <div className="settings-actions">
         <Button
           type="primary"
           loading={busy}
+          disabled={data?.encryption?.configured === false}
           icon={<PlusOutlined />}
           onClick={async () => {
             setBusy(true);
@@ -381,8 +389,7 @@ function Updates() {
       <div className="settings-intro">
         <CloudDownloadOutlined />
         <div>
-          <h2>行序 4.0</h2>
-          <p>更简单的记录方式，让项目有序向前。</p>
+          <h2>软件更新</h2>
         </div>
         <Tag>当前版本 4.0.0</Tag>
       </div>

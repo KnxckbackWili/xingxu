@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Drawer, Empty, Input, InputNumber, Modal, Segmented, Select, Switch, Tag, message } from "antd";
 import { DownloadOutlined, HistoryOutlined, PlusOutlined } from "@ant-design/icons";
 import { download, patch, post, put, remove } from "../api/client";
@@ -31,9 +31,10 @@ type Props = {
   projectId: string;
   onRefresh: () => Promise<unknown>;
   only?: boolean;
+  listTools?: ReactNode;
 };
 
-export default function SiteItems({ snapshot, projectId, onRefresh, only = false }: Props) {
+export default function SiteItems({ snapshot, projectId, onRefresh, only = false, listTools }: Props) {
   const [view, setView] = useState<string>("items");
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<Draft>();
@@ -144,10 +145,14 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
   </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有符合条件的流转记录" />;
 
   return <div className="site-items">
-    <div className="site-items-toolbar"><Segmented aria-label="物品视图" value={view} onChange={(value) => setView(String(value))} options={[{ value: "items", label: "物品台账" }, { value: "history", label: "流转记录" }]} /><Button icon={<DownloadOutlined />} onClick={() => download(`${base}/item-movements/export.xlsx`)}>导出流转记录</Button></div>
+    <div className="site-items-toolbar">
+      <Segmented aria-label="物品视图" value={view} onChange={(value) => setView(String(value))} options={[{ value: "items", label: "物品台账" }, { value: "history", label: "流转记录" }]} />
+      {view === "history" && <Button icon={<DownloadOutlined aria-hidden />} onClick={() => download(`${base}/item-movements/export.xlsx`)}>导出流转记录</Button>}
+    </div>
     {view === "items" ? <>
-      <p className="secondary-text site-items-hint">需求数量和到货勾选保留在清单中；实际库存通过入库、借出、归还等流转登记。</p>
-      <EditableGrid rows={items.filter((row) => !only || !row.arrived)} columns={columns} onSave={save} onAdd={add} onDelete={deleteItem} onReorder={(from, to) => void reorder(from, to)} addPlaceholder="输入物品名称，按回车添加" />
+      {listTools}
+      <EditableGrid rows={items.filter((row) => !only || !row.arrived)} columns={columns} onSave={save} onAdd={add} onDelete={deleteItem} onReorder={(from, to) => void reorder(from, to)}
+        empty={only ? "没有待到货物品" : "尚未登记现场物品"} addPlaceholder="输入物品名称，按回车添加" />
     </> : <>
       <div className="site-movement-filters"><Input.Search aria-label="搜索物品流转" placeholder="搜索物品、去向、经手人" value={query} onChange={(event) => setQuery(event.target.value)} allowClear /><Select aria-label="按物品筛选" placeholder="全部物品" allowClear value={filterItem} onChange={setFilterItem} options={items.map((item) => ({ value: item.id, label: item.name }))} /><Select aria-label="按流转类型筛选" placeholder="全部类型" allowClear value={filterType} onChange={setFilterType} options={movementOptions} /><label className="site-outstanding-switch"><Switch checked={outstandingOnly} onChange={setOutstandingOnly} />只看借出未还</label></div>
       {renderHistory(movements.filter(matches), true)}

@@ -111,6 +111,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.transaction-group-progress[data-complete=true] { color: var(--agv-success); }
+.transaction-category:not(:has(.transaction-category-toggle[aria-expanded=true])) > header { border-bottom: 0; }
 .transaction-category-status:empty { display: none; }
 .transaction-category-status {
   display: flex;

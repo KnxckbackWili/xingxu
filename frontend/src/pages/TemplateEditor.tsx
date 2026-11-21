@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Dropdown, Input, Modal, Radio, message } from "antd";
 import {
@@ -116,6 +116,24 @@ export function TemplateEditor() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [keyword, setKeyword] = useState("");
   const [mobileEdit, setMobileEdit] = useState(Boolean(params.get("item")));
+  const workspace = useRef<HTMLElement>(null);
+  const lastView = useRef({mobileEdit, selectedId});
+  useLayoutEffect(() => {
+    const previous = lastView.current;
+    lastView.current = {mobileEdit, selectedId};
+    if (!window.matchMedia("(max-width: 900px)").matches) {
+      const pane = workspace.current?.querySelector<HTMLElement>(".template-editor-pane");
+      if (pane && previous.selectedId !== selectedId) pane.scrollTop = 0;
+      return;
+    }
+    if (previous.mobileEdit === mobileEdit && (!mobileEdit || previous.selectedId === selectedId)) return;
+    const target = mobileEdit ? workspace.current?.querySelector<HTMLButtonElement>(".template-back-outline")
+      : workspace.current?.querySelector<HTMLElement>('.template-outline-select[aria-current="true"]');
+    const focus = target ?? workspace.current?.querySelector<HTMLInputElement>(".template-outline input");
+    if (!focus) return;
+    focus.focus({preventScroll: true});
+    focus.scrollIntoView({block: mobileEdit ? "start" : "center"});
+  }, [mobileEdit, selectedId]);
   const [adding, setAdding] = useState<Adding>();
   const [addingBusy, setAddingBusy] = useState(false);
   const [addingError, setAddingError] = useState("");
@@ -366,6 +384,7 @@ export function TemplateEditor() {
     );
   };
   const term = keyword.trim().toLowerCase();
+  const allCollapsed = categories.length > 0 && categories.every(c => collapsed.has(c.id));
   const matches = (row: Row) =>
     !term ||
     [
@@ -402,6 +421,7 @@ export function TemplateEditor() {
               type="button"
               aria-label={`${closed ? "展开" : "收起"}分类 ${category.name}`}
               aria-expanded={!closed}
+              disabled={Boolean(term)}
               onClick={() =>
                 setCollapsed((old) => {
                   const next = new Set(old);
@@ -518,6 +538,7 @@ export function TemplateEditor() {
       </header>
       {error && <Alert type="error" showIcon message={error} />}
       <section
+        ref={workspace}
         className={`surface template-workspace ${mobileEdit ? "is-mobile-edit" : ""}`}
       >
         <aside className="template-outline" aria-label="分类与事务">
@@ -544,6 +565,10 @@ export function TemplateEditor() {
             >
               新增分类
             </Button>
+            {categories.length > 1 && !term && <Button onClick={() =>
+              setCollapsed(allCollapsed ? new Set() : new Set(categories.map(c => c.id)))}>
+              {allCollapsed ? "展开全部" : "收起全部"}
+            </Button>}
           </div>
           <nav aria-label="模板分类与事务">
             {categories.length ? (

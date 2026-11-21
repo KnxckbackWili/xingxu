@@ -702,6 +702,10 @@ describe("主要页面", () => {
     expect(screen.getAllByText("插头松动").length).toBeGreaterThan(0);
     expect(screen.queryByText("现场问题")).not.toBeInTheDocument();
     expect(screen.queryByText("已修好")).not.toBeInTheDocument();
+    const mobile = within(screen.getByRole("article"));
+    expect(mobile.getAllByText("插头松动")).toHaveLength(1);
+    expect(mobile.getByRole("button", {name: "关闭问题：插头松动"}).closest("details")).toBeNull();
+    expect(mobile.getByText("处理结果与附件").closest("details")).not.toHaveAttribute("open");
     fireEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(router.state.location.search).toBe("?vehicle=v"));
     expect(screen.getAllByText("已修好").length).toBeGreaterThan(0);
@@ -775,6 +779,24 @@ describe("主要页面", () => {
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/projects/p/work/w/restore"),
     );
+  });
+  it("更换历史筛选后，较慢的旧请求不会覆盖当前项目的记录", async () => {
+    let finishOld!: (value: unknown) => void;
+    const old = new Promise(resolve => { finishOld = resolve; });
+    vi.mocked(api).mockImplementation(async path => {
+      if (path === "/history?project_id=old") return old;
+      if (path === "/history?project_id=new") return [{seq: 2, action: "create", row_label: "新项目操作"}];
+      return path === "/overview" ? {projects: []} : [];
+    });
+    const router = createMemoryRouter([{path: "/history", element: <History />}],
+      {initialEntries: ["/history?project_id=old"]});
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/history?project_id=old"));
+    await act(() => router.navigate("/history?project_id=new"));
+    expect(await screen.findByText("新项目操作")).toBeVisible();
+    await act(async () => { finishOld([{seq: 1, action: "create", row_label: "旧项目操作"}]); });
+    expect(screen.queryByText("旧项目操作")).toBeNull();
+    expect(screen.getByText("新项目操作")).toBeVisible();
   });
   it("操作记录显示人员和目的地，只列出本次改变的签证", async () => {
     const visa = {person: "江鑫", destination: "越南", status: "办理中", valid_until: null};

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
-import { Templates } from "./Templates";
+import { Templates, VehicleTypes } from "./Templates";
 import { api, download, post } from "../api/client";
 
 vi.mock("../api/client", async () => ({
@@ -32,6 +32,24 @@ beforeEach(() => {
 });
 
 const renderLibrary = () => render(<MemoryRouter><Templates /></MemoryRouter>);
+
+it("车型库可以组合筛选状态和型号备注，新增入口保持可用", async () => {
+  vi.mocked(api).mockResolvedValue([
+    {id: "a", name: "A-11", note: "窄巷", is_enabled: true},
+    {id: "b", name: "B-19", note: "窄巷", is_enabled: false},
+    {id: "c", name: "B-23", note: "牵引", is_enabled: false},
+  ]);
+  render(<VehicleTypes />);
+  const table = within(await screen.findByRole("table"));
+  fireEvent.change(screen.getByRole("combobox", {name: "筛选车型状态"}), {target:{value:"disabled"}});
+  fireEvent.change(screen.getByRole("textbox", {name: "搜索型号或备注"}), {target:{value:" 窄巷 "}});
+  expect(table.getByText("B-19")).toBeInTheDocument();
+  expect(table.queryByText("A-11")).toBeNull();
+  expect(table.queryByText("B-23")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox", {name: "搜索型号或备注"}), {target:{value:"无匹配"}});
+  expect(screen.getByText("没有匹配的车型")).toBeVisible();
+  expect(screen.getByPlaceholderText("输入型号名称，按回车添加")).toBeEnabled();
+});
 
 it("模板有明确编辑入口，保留分类、事务和新旧资料采购的统计", async () => {
   renderLibrary();

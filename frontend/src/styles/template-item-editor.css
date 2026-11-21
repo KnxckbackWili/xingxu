@@ -401,8 +401,11 @@
 .transaction-config-panel { min-width: 0; }
 .transaction-config-panel .item-empty { margin-bottom: 14px; }
 @container (max-width: 620px) {
-  .transaction-config-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .transaction-config-tab { min-height: 62px; }
+  .transaction-config-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding-block: 6px; }
+  .transaction-config-tab { min-height: 44px; padding: 6px 8px; gap: 6px; }
+  .transaction-config-icon { font-size: 15px; }
+  .transaction-config-label { flex: 1; flex-flow: row wrap; align-items: baseline; justify-content: space-between; gap: 2px 5px; }
+  .transaction-config-label strong { font-size: 13px; }
 }
 .item-blank-template { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .transaction-reference-list, .template-asset-picker { display: flex; flex-direction: column; gap: 14px; }

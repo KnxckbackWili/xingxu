@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { api } from "../api/client";
 import "./file-preview.css";
 
@@ -49,6 +50,21 @@ function SectionContent({ section, sheet }: { section: Section; sheet: boolean }
   </>;
 }
 
+function PreviewSwitcher({label, names, index, onChange}: {
+  label: string; names: string[]; index: number; onChange: (index: number) => void;
+}) {
+  return <div className="preview-switcher">
+    <label>{label}<select value={index} onChange={e => onChange(Number(e.target.value))}>
+      {names.map((name, i) => <option key={i} value={i}>{name}</option>)}
+    </select></label>
+    <div className="preview-paging">
+      <button type="button" aria-label={`上一个${label}`} disabled={index === 0} onClick={() => onChange(index - 1)}><LeftOutlined /></button>
+      <span aria-live="polite">{index + 1} / {names.length}</span>
+      <button type="button" aria-label={`下一个${label}`} disabled={index === names.length - 1} onClick={() => onChange(index + 1)}><RightOutlined /></button>
+    </div>
+  </div>;
+}
+
 function EmbeddedPictures({ images, original }: { images: EmbeddedImage[]; original: string }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
@@ -57,11 +73,8 @@ function EmbeddedPictures({ images, original }: { images: EmbeddedImage[]; origi
   return <details className="preview-pictures" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>文件中的插图（{images.length}）</summary>
     {open && <div>
-      <div className="preview-switcher">
-        <label>选择插图<select value={index} onChange={e => setIndex(Number(e.target.value))}>
-          {images.map((img, i) => <option value={i} key={img.index}>{i + 1} · {img.name}</option>)}
-        </select></label>
-      </div>
+      {images.length > 1 && <PreviewSwitcher label="插图" names={images.map((img, i) => `${i + 1} · ${img.name}`)}
+        index={index} onChange={setIndex} />}
       {failed === index ? <p>这张插图无法预览，可下载原文件查看。</p>
         : <img src={original + "/preview/images/" + current.index} alt={current.name}
             onError={() => setFailed(index)} />}
@@ -86,16 +99,12 @@ function FileContents({ data, original }: { data: Preview; original: string }) {
   const active = sections[index];
   return <>
     {!!data.images?.length && <EmbeddedPictures images={data.images} original={original} />}
-    {paged && sections.length > 1 && <div className="preview-switcher">
-      <label>{data.kind === "slides" ? "幻灯片" : "工作表"}<select value={index} onChange={e => setIndex(Number(e.target.value))}>
-        {sections.map((section, i) => <option key={i} value={i}>{section.title || `第 ${i + 1} 页`}</option>)}
-      </select></label>
-      <span>{index + 1} / {sections.length}</span>
-    </div>}
+    {paged && sections.length > 1 && <PreviewSwitcher label={data.kind === "slides" ? "幻灯片" : "工作表"}
+      names={sections.map((section, i) => section.title || `第 ${i + 1} 页`)} index={index} onChange={setIndex} />}
     {data.truncated && <p className="preview-notice">预览仅显示部分内容，完整内容可下载原文件查看。</p>}
     <div className={`preview-paper preview-${data.kind}`}>
       {!sections.length && <p>没有可预览的内容。</p>}
-      {(paged ? (active ? [active] : []) : sections).map((section, i) => <section key={i}>
+      {(paged ? (active ? [active] : []) : sections).map((section, i) => <section key={paged ? index : i}>
         {section.title && (!paged || sections.length <= 1) && <h2>{section.title}</h2>}
         <SectionContent section={section} sheet={data.kind === "spreadsheet"} />
       </section>)}

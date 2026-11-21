@@ -1,0 +1,38 @@
+.project-surface .tab-toolbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 16px;
+}
+.project-surface .tab-toolbar .filter-switch { align-self: center; width: auto; }
+.project-surface .tab-toolbar .toolbar-actions { margin-inline-start: auto; }
+.issue-mobile-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 8px;
+}
+.issue-mobile-overview .cell-button { font-weight: 600; overflow-wrap: anywhere; }
+.issue-mobile-overview > .status-button { align-self: start; width: auto; white-space: nowrap; }
+.issue-mobile-overview > small {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--agv-text-secondary);
+}
+@media (max-width: 700px) {
+  .project-surface .project-sections > a {
+    flex-direction: row;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 4px 0;
+  }
+  .project-surface .tab-toolbar { padding: 6px 10px; }
+  .project-surface .tab-toolbar .filter-switch { min-height: 44px; }
+  .project-surface .issue-quick { gap: 5px; padding: 4px 10px 10px; }
+  .project-surface .issue-quick .add-row { min-height: 44px; }
+  .project-surface .mobile-record:has(.issue-mobile-overview) { padding: 8px 12px 4px; }
+}

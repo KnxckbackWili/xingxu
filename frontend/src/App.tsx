@@ -38,6 +38,7 @@ import {
   ArrowRightOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
+  DownOutlined,
 } from "@ant-design/icons";
 import { api, post, put } from "./api/client";
 import type { User } from "./api/types";
@@ -177,7 +178,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
               rules={[{ required: true, message: "请输入用户名" }]}
             >
               <Input
-                autoFocus
+                autoFocus={window.matchMedia("(pointer: fine)").matches}
                 autoComplete="username"
                 placeholder="输入用户名"
                 size="large"
@@ -291,7 +292,6 @@ function Shell({
     <div className="app-shell">
       <aside className="sidebar">
         {brand}
-        <div className="nav-caption">工作空间</div>
         {navigation}
       </aside>
       <Drawer title={brand} placement="left" width={256} open={menu}
@@ -333,6 +333,7 @@ function Shell({
               onClick={() => setDark(!dark)}
             />
             <Dropdown
+              trigger={["click"]}
               menu={{
                 items: [
                   {
@@ -352,11 +353,12 @@ function Shell({
                     : void logout().catch((e) => message.error(e.message)),
               }}
             >
-              <button className="account-menu">
+              <button type="button" className="account-menu" aria-label={`${user.display_name}的账号菜单`} aria-haspopup="menu">
                 <Person name={user.display_name} />
                 <span className="role-label">
                   {user.role === "admin" ? "管理员" : "员工"}
                 </span>
+                <DownOutlined aria-hidden />
               </button>
             </Dropdown>
           </div>

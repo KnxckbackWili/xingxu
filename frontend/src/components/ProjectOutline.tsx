@@ -252,7 +252,7 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
                 <RightOutlined aria-hidden />{label}
               </button>
             </h2>
-            <div className="transaction-group-progress">
+            <div className="transaction-group-progress" data-complete={totals.done > 0 && totals.done === group.rows.length}>
               {showMore ? <button className="transaction-category-progress" type="button" title="展开此分类的全部事务"
                 onClick={() => setCategory(key, 'open')}>已办理 {totals.done}/{group.rows.length}<DownOutlined aria-hidden /></button>
                 : <span>已办理 {totals.done}/{group.rows.length}</span>}
@@ -260,7 +260,6 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
             <div className="transaction-category-status">
               {totals.required > 0 && <span>必交资料已交 {totals.required - totals.docsMissing}/{totals.required}</span>}
               {totals.optional > 0 && <span>选交资料已交 {totals.optionalSent}/{totals.optional}</span>}
-              {!totals.required && !totals.optional && !isOpen && <span>无提交要求</span>}
               {totals.docsMissing > 0 && <button type="button" className="transaction-gap-toggle" aria-pressed={mode === 'documents'}
                 aria-controls={rowsId} onClick={() => setCategory(key, 'documents')}>资料待交 {totals.docsMissing}</button>}
               {totals.itemsMissing > 0 && <button type="button" className="transaction-gap-toggle" aria-pressed={mode === 'items'}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useVisiblePolling } from "../sync/useVisiblePolling";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, Button, Dropdown, Input, Modal, Tag, message } from "antd";
+import { Alert, Button, Dropdown, Input, Modal, Switch, message } from "antd";
 import {
   PlusOutlined,
   CopyOutlined,
@@ -14,15 +14,15 @@ import {
 } from "@ant-design/icons";
 import { api, download, patch, post, remove } from "../api/client";
 import { list, uuid, type Row } from "../api/types";
-import EditableGrid from "../components/EditableGrid";
+import EditableGrid, { AddRow, EditableCell } from "../components/EditableGrid";
 import {
-  CheckButton,
   EmptyState,
   ImportExcel,
   Loading,
   PageTitle,
 } from "../components/Shared";
 import "../styles/overview-library.css";
+import "../styles/catalogs.css";
 function templateCounts(rows: Row[] = []) {
   return [
     ["分类", rows.filter((row) => row.kind === "chapter").length],
@@ -98,9 +98,7 @@ export function Templates() {
   return (
     <div className="template-library">
       <PageTitle
-        eyebrow="实施模板"
         title="模板库"
-        description="按分类整理事务，为事务配置资料、采购和执行要求。"
         actions={
           <Button
             type="primary"
@@ -126,8 +124,7 @@ export function Templates() {
         </div>
       </div>
       <div className="template-library-context">
-        <span>{loaded ? (search.trim() ? `找到 ${filtered.length} 份模板` : `共 ${rows.length} 份模板`) : "项目实施的标准清单"}</span>
-        <span>模板调整不会影响已创建的项目</span>
+        {loaded && <span>{search.trim() ? `找到 ${filtered.length} 份模板` : `共 ${rows.length} 份模板`}</span>}
       </div>
       {loaded && error && <Alert type="warning" message={error} />}
       {!loaded ? (
@@ -142,9 +139,7 @@ export function Templates() {
                   <h2>{template.name}</h2>
                 </Link>
               </div>
-              <p className="template-description">
-                {template.note || "尚未填写说明，可进入模板配置分类、事务与执行要求。"}
-              </p>
+              {template.note && <p className="template-description">{template.note}</p>}
               <div className="template-counts" aria-label={`${template.name}内容统计`}>
                 {templateCounts(template.rows).map(([label, count]) => (
                   <span key={label}>
@@ -215,14 +210,36 @@ export function Templates() {
 }
 export { TemplateEditor } from "./TemplateEditor";
 
+function ModelStatus({row, onChange}: {row: Row; onChange: (enabled: boolean) => Promise<void>}) {
+  const [busy, setBusy] = useState(false);
+  return <span className="model-status">
+    <Switch size="small" aria-label={`${row.name} 启用`} checked={row.is_enabled} loading={busy}
+      onChange={async enabled => {
+        setBusy(true);
+        try { await onChange(enabled); }
+        catch (e) { message.error((e as Error).message); }
+        finally { setBusy(false); }
+      }} />
+    {row.is_enabled ? "使用中" : "已停用"}
+  </span>;
+}
+
 export function VehicleTypes() {
   const [rows, setRows] = useState<Row[]>([]),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [loaded, setLoaded] = useState(false),
+    [search, setSearch] = useState(""),
+    [filter, setFilter] = useState("all");
+  const term = search.trim().toLowerCase();
+  const visible = rows.filter(row =>
+    (filter === "all" || Boolean(row.is_enabled) === (filter === "enabled")) &&
+    [row.name, row.note].some(value => String(value || "").toLowerCase().includes(term)));
   const load = () =>
     api("/vehicle-types")
       .then((v) => {
         setRows(list(v));
         setError("");
+        setLoaded(true);
       })
       .catch((e) => setError(e.message));
   useVisiblePolling(load);
@@ -230,44 +247,48 @@ export function VehicleTypes() {
     await patch(`/vehicle-types/${r.id}`, { [k]: { from: f, to: v } });
     await load();
   };
+  const modelStatus = (r: Row) => <ModelStatus row={r} onChange={v => save(r, "is_enabled", r.is_enabled, v)} />;
   return (
-    <>
-      <PageTitle
-        eyebrow="基础资料"
-        title="车型库"
-        description="统一常用型号，录车时直接选择。项目里也支持手写型号。"
-      />
+    <div className="model-library">
+      <PageTitle title="车型库" />
+      <div className="model-filters">
+        <Input aria-label="搜索型号或备注" placeholder="搜索型号或备注" allowClear prefix={<SearchOutlined />}
+          value={search} onChange={event => setSearch(event.target.value)} />
+        <select aria-label="筛选车型状态" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">全部状态</option>
+          <option value="enabled">使用中</option>
+          <option value="disabled">已停用</option>
+        </select>
+      </div>
       {error && <Alert type="error" message={error} />}
-      <section className="surface">
+      {loaded ? <section className="surface">
+        <AddRow placeholder="输入型号名称，按回车添加" onAdd={async (name, newId) => {
+          await post("/vehicle-types", { id: newId, name, is_enabled: true });
+          await load();
+          setSearch("");
+          setFilter("all");
+        }} />
         <EditableGrid
-          rows={rows}
+          rows={visible}
+          empty={term || filter !== "all" ? "没有匹配的车型" : "还没有车型"}
+          mobileOverview={{
+            hiddenFields: ["name", "is_enabled"], detailsLabel: "备注与操作",
+            render: row => <div className="model-card-summary">
+              <EditableCell label="型号名称" value={row.name} onSave={(from, to) => save(row, "name", from, to)} />
+              {modelStatus(row)}
+              {row.note && <p className="model-card-note">{row.note}</p>}
+            </div>,
+          }}
           columns={[
             { key: "name", title: "型号名称", wide: true },
             { key: "note", title: "备注" },
             {
               key: "is_enabled",
-              title: "启用",
-              render: (r) => (
-                <div className="arrival-cell">
-                  <CheckButton
-                    checked={r.is_enabled}
-                    label={`${r.name} 启用`}
-                    onChange={(v) => save(r, "is_enabled", r.is_enabled, v)}
-                  />
-                  <Tag>{r.is_enabled ? "使用中" : "已停用"}</Tag>
-                </div>
-              ),
+              title: "状态",
+              render: modelStatus,
             },
           ]}
           onSave={save}
-          onAdd={async (name, newId) => {
-            await post("/vehicle-types", {
-              id: newId,
-              name,
-              is_enabled: true,
-            });
-            await load();
-          }}
           onDelete={async (r) => {
             try {
               await remove(`/vehicle-types/${r.id}`);
@@ -294,9 +315,8 @@ export function VehicleTypes() {
               message.error((e as Error).message);
             }
           }}
-          addPlaceholder="输入型号名称，按回车添加"
         />
-      </section>
-    </>
+      </section> : !error && <Loading />}
+    </div>
   );
 }

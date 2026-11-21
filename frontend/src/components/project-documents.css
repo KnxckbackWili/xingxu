@@ -47,7 +47,7 @@
 .doc-group-title small { margin-inline-start: 9px; font-size: 12px; color: var(--agv-text-secondary); font-weight: 400; }
 .doc-group-total, .doc-group-gap { flex-shrink: 0; font-size: 12px; font-weight: 500; }
 .doc-group-total { color: var(--agv-text-secondary); }
-.doc-group-gap { color: var(--agv-warning); }
+.doc-group-gap { padding: 1px 6px; border-radius: 5px; background: var(--agv-warning-soft); color: var(--agv-warning); font-weight: 600; }
 .doc-list-row { display: grid; grid-template-columns: 28px minmax(0,1fr) 84px 90px; align-items: center; gap: 12px;
   min-width: 0; padding: 5px 14px; border-top: 1px solid var(--agv-border-soft); }
 .doc-glyph { display: inline-grid; width: 28px; height: 32px; align-items: center; justify-items: center; border-radius: 6px;
@@ -107,8 +107,8 @@
   .doc-view-bar nav { gap: 0; padding: 2px; }
   .doc-view-bar nav button { min-height: 44px; padding: 0 8px; gap: 4px; font-size: 13px; }
   .doc-tools-toggle { min-width: 44px; min-height: 44px; justify-content: center; }
-  .doc-tools-toggle { padding: 0 3px; font-size: 12px; }
-  .doc-tools-toggle .anticon { display: none; }
+  .doc-tools-toggle { padding: 0; font-size: 16px; }
+  .doc-tools-toggle > span:not(.anticon) { display: none; }
   .doc-filter-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 10px 10px 0; gap: 5px; }
   .doc-filter-bar > .ant-input-affix-wrapper { grid-column: 1/-1; min-height: 44px; padding-block: 0; }
   .doc-filter-bar input.ant-input { min-height: 0; }

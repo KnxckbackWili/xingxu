@@ -77,6 +77,7 @@ export function ProjectCreate({
         type="primary"
         icon={<PlusOutlined />}
         onClick={() => {
+          setError("");
           setOpen(true);
           void api("/templates")
             .then((x) => setTemplates(list(x)))
@@ -87,6 +88,8 @@ export function ProjectCreate({
       </Button>
       <Modal
         title="新建项目"
+        className="project-create-modal"
+        centered
         open={open}
         okText="创建项目"
         onCancel={() => setOpen(false)}
@@ -116,6 +119,7 @@ export function ProjectCreate({
         <Form
           layout="vertical"
           form={form}
+          scrollToFirstError={{ block: "nearest", focus: true }}
           initialValues={{ vehicle_count: 0 }}
         >
           <Form.Item
@@ -199,12 +203,12 @@ type OverviewRowProps = { project: OverviewProject; onSaved: ProjectSaved };
 type OverviewFieldsProps = OverviewRowProps & { personnelSuggestions: string[]; onEditStatus: () => void };
 
 function OverviewFields({ project, onSaved, personnelSuggestions, onEditStatus }: OverviewFieldsProps) {
-  return <>
+  return <div className="overview-facts">
     <ProjectStatusButton project={project} onEdit={onEditStatus} />
     <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
     <ProjectAmount project={project} onSaved={onSaved} />
     <ProjectAcceptanceDate project={project} onSaved={onSaved} />
-  </>;
+  </div>;
 }
 
 function notePreview(value: string) {
@@ -262,9 +266,8 @@ function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }
       <div className="overview-line">
         <div className="overview-project-heading">
           <Link className="overview-project-link" aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
-            <span className="overview-project-icon"><FolderOpenOutlined /></span>
             <span className="overview-identity">
-              <strong>{project.name}<ArrowRightOutlined /></strong>
+              <strong>{project.name}</strong>
               {(project.customer || project.contract_no) && (
                 <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
               )}
@@ -285,10 +288,7 @@ function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }
                 aria-label={`${project.name}，${labels[kind]}，${status}`}
               >
                 <span className="metric-category">{gapText[kind].mobileLabel}</span>
-                <span className="metric-value">
-                  {count ? <strong>{count}</strong> : <CheckOutlined />}
-                  <span className="metric-description">{count ? gapText[kind].pending : "无待办"}</span>
-                </span>
+                <span className="metric-value">{count ? <strong>{count}</strong> : "0"}</span>
               </Link>
             );
           })}
@@ -378,6 +378,9 @@ export default function Home() {
       />
       {error && data && <Alert type="warning" message={error} />}
       <div className="overview-filter-bar" role="group" aria-label="筛选项目">
+        <Input prefix={<SearchOutlined />}
+          aria-label="搜索项目、客户或合同号" placeholder="搜索项目、客户或合同号"
+          value={search} onChange={e => setSearch(e.target.value)} allowClear className="project-search" />
         <label className="overview-filter-field">
           项目状态
           <select aria-label="按项目状态筛选" value={statusFilter === null ? "all" : `s:${statusFilter}`}
@@ -404,9 +407,6 @@ export default function Home() {
             </optgroup>}
           </select>
         </label>
-        <Input prefix={<SearchOutlined />}
-          aria-label="搜索项目、客户或合同号" placeholder="搜索项目、客户或合同号"
-          value={search} onChange={e => setSearch(e.target.value)} allowClear className="project-search" />
         {filtered && <Button type="link" onClick={() => { setSearch(""); setStatusFilter(null); setPersonFilter(null); }}>清除筛选</Button>}
       </div>
       <section className="surface overview-surface">
@@ -433,7 +433,7 @@ export default function Home() {
               <span>项目人员</span>
               <span>项目金额</span>
               <span>预计验收时间</span>
-              <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{labels[kind]}</span>)}</div>
+              <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{gapText[kind].mobileLabel}</span>)}</div>
               <span />
             </div>
             {active.map(project => <ProjectSummary key={project.id} project={project} personnelSuggestions={personnelSuggestions}

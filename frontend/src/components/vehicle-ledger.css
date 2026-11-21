@@ -5,6 +5,15 @@
 .vehicle-extra-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 24px 14px; }
 .vehicle-activity-tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 0 24px 8px; font-size: 12px; }
 .vehicle-activity-tools a, .vehicle-issue-heading a { color: var(--agv-link); }
+.project-surface[data-view="vehicles"] .desktop-grid :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  box-shadow: inset -1px 0 var(--agv-border-soft);
+}
+.project-surface[data-view="vehicles"] .desktop-grid td:first-child { background: var(--agv-bg-container); }
+.project-surface[data-view="vehicles"] .desktop-grid tr:hover td:first-child { background: var(--agv-bg-subtle); }
+.project-surface[data-view="vehicles"] .desktop-grid .vehicle-link { overflow-wrap: anywhere; max-width: 12em; }
 .desktop-grid tr:has(.vehicle-entries) > td { vertical-align: top; }
 .vehicle-activity-list { min-width: 0; color: var(--agv-text); font-size: 13px; }
 .desktop-grid .vehicle-activity-list:has(.vehicle-entries) { width: clamp(18em, 24vw, 28em); }

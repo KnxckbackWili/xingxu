@@ -71,6 +71,7 @@ import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "..
 import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
+import "../styles/project-layout.css";
 const projectFields = { name: "项目名称", customer: "客户", contract_no: "合同号", note: "项目备注" };
 const projectSections = [
   { key: "plan", label: "事务", Icon: ProfileOutlined },
@@ -85,6 +86,11 @@ export default function ProjectPage({ user }: { user: User }) {
   const kind = tab === "work" ? "plan" : tab === "plan" ? tab : (kinds.includes(tab as Kind) ? tab : "vehicles") as Kind;
   const [params, setParams] = useSearchParams();
   const only = params.get("pending") === "1";
+  const setOnly = (value: boolean) => setParams(current => {
+    const next = new URLSearchParams(current);
+    if (value) next.set("pending", "1"); else next.delete("pending");
+    return next;
+  });
   const { data, setData, refresh, loading, error } = useSnapshot<Snapshot>(
     `/projects/${id}`,
   );
@@ -297,6 +303,13 @@ export default function ProjectPage({ user }: { user: User }) {
   const issueVehicles = kind === "issues" ? d.vehicles.map(v => ({
     value: v.id, label: v.fleet_no ? `${v.vehicle_no} · ${v.fleet_no}` : v.vehicle_no,
   })) : [];
+  const issueStatus = (row: Row) =>
+    <button type="button" className={`status-button ${row.is_closed ? "complete" : "missing"}`}
+      aria-label={`${row.is_closed ? "重新打开" : "关闭"}问题：${row.description}`}
+      onClick={() => void save("issues", row, "is_closed", row.is_closed, !row.is_closed)
+        .catch((e) => message.error(e.message))}>
+      {row.is_closed ? <><CheckOutlined aria-hidden />已关闭</> : "未关闭"}
+    </button>;
   return (
     <>
       <header className="project-page-heading">
@@ -382,7 +395,7 @@ export default function ProjectPage({ user }: { user: User }) {
         />
       )}
       {error && <Alert type="warning" message={error} />}
-      <section className="surface project-surface">
+      <section className="surface project-surface" data-view={kind}>
         <nav className="project-sections" aria-label="项目内容">
           {projectSections.map(({ key, label, Icon }) => {
             const count = key === "plan" ? 0 : d[key].length;
@@ -397,17 +410,6 @@ export default function ProjectPage({ user }: { user: User }) {
           })}
         </nav>
         {kind === "vehicles" && <SiteVisits key={id} snapshot={{ ...d, files: namedFiles }} projectId={id} onRefresh={() => refresh(true)} />}
-        {kind !== "plan" && kind !== "documents" && kind !== "vehicles" && <Toolbar
-          only={only}
-          setOnly={value => setParams(current => {
-            const next = new URLSearchParams(current);
-            if (value) next.set("pending", "1"); else next.delete("pending");
-            return next;
-          })}
-          exportPath={`${base}/export.xlsx?kind=${kind}`}
-          importPath={kind === "issues" ? undefined : `${base}/import/${kind}`}
-          onRefresh={() => void refresh(true)}
-        />}
         {kind === "plan" && <ProjectOutline key={id} data={d} files={namedFiles} onSave={save} onMark={setMark} onRefresh={() => refresh(true)} />}
         {kind === "vehicles" && (
           <>
@@ -416,11 +418,7 @@ export default function ProjectPage({ user }: { user: User }) {
               <Input allowClear value={vehicleSearch} aria-label="搜索车辆" placeholder="搜索车辆编号、车号或型号"
                 prefix={<SearchOutlined />} onChange={event => setVehicleSearch(event.target.value)} />
               <Button aria-pressed={only} type={only ? "primary" : "default"}
-                onClick={() => setParams(current => {
-                  const next = new URLSearchParams(current);
-                  if (only) next.delete("pending"); else next.set("pending", "1");
-                  return next;
-                })}>只看待办</Button>
+                onClick={() => setOnly(!only)}>只看待办</Button>
               <VehicleBatchModel key={id} projectId={id} rows={vehicleRows} vehicles={d.vehicles}
                 types={types} onRefresh={() => refresh(true)} />
               <Button type="text" aria-expanded={vehicleTools} aria-controls="vehicle-tools"
@@ -446,12 +444,12 @@ export default function ProjectPage({ user }: { user: User }) {
             <EditableGrid
               rows={vehicleRows}
               mobileSummaryField="activity"
-              mobileOverview={batch?.visit ? {
+              mobileOverview={{
                 render: row => <div className="vehicle-mobile-overview"><div>{vehicleRecordLink(row)}
-                  {row.model && <small>{row.model}</small>}</div>{visitLinks(row)}</div>,
+                  {row.model && <small>{row.model}</small>}</div>{batch?.visit && visitLinks(row)}</div>,
                 detailsLabel: "车辆资料与环节",
                 hiddenFields: ["vehicle_no", "visit_tasks"],
-              } : undefined}
+              }}
               columns={[
                 ...titleCols,
                 ...d.steps.map((s) => ({
@@ -516,6 +514,8 @@ export default function ProjectPage({ user }: { user: User }) {
         </div>}
         {kind === "issues" && (
           <>
+            <Toolbar only={only} setOnly={setOnly} onlyLabel="只看未关闭" exportPath={`${base}/export.xlsx?kind=issues`}
+              onRefresh={() => void refresh(true)} />
             {issueScope && <div className="issue-scope">
               <h2>{unlinked ? "未关联车辆的问题" : scopedVehicle ? `${scopedVehicle.vehicle_no} 的问题` : "这台车辆已移除"}</h2>
               <Link to={`${base}/issues`}>查看全部问题</Link>
@@ -526,6 +526,15 @@ export default function ProjectPage({ user }: { user: User }) {
             <EditableGrid
               rows={d.issues.filter(r => (!only || !r.is_closed) &&
                 (!issueScope || (unlinked ? !r.vehicle_id : r.vehicle_id === issueScope)))}
+              mobileOverview={{
+                render: row => <div className="issue-mobile-overview">
+                  <EditableCell label="问题描述" value={row.description} onSave={(from, to) => save("issues", row, "description", from, to)} />
+                  {issueStatus(row)}
+                  {row.vehicle_id && <small><CarOutlined aria-hidden />{issueVehicles.find(v => v.value === row.vehicle_id)?.label || "已移除车辆"}</small>}
+                </div>,
+                detailsLabel: "处理结果与附件",
+                hiddenFields: ["description", "is_closed"],
+              }}
               columns={[
                 { key: "description", title: "问题描述", wide: true },
                 {
@@ -535,33 +544,7 @@ export default function ProjectPage({ user }: { user: User }) {
                     options={[{ value: "", label: "不关联" }, ...issueVehicles]}
                     onSave={(from, to) => save("issues", r, "vehicle_id", from, to)} />,
                 },
-                {
-                  key: "is_closed",
-                  title: "状态",
-                  render: (r) => (
-                    <button
-                      className={`status-button ${r.is_closed ? "complete" : "missing"}`}
-                      onClick={() =>
-                        void save(
-                          "issues",
-                          r,
-                          "is_closed",
-                          r.is_closed,
-                          !r.is_closed,
-                        ).catch((e) => message.error(e.message))
-                      }
-                    >
-                      {r.is_closed ? (
-                        <>
-                          <CheckOutlined />
-                          已关
-                        </>
-                      ) : (
-                        "没关"
-                      )}
-                    </button>
-                  ),
-                },
+                { key: "is_closed", title: "状态", render: issueStatus },
                 { key: "resolution", title: "处理结果" },
                 {
                   key: "created_by",
@@ -594,17 +577,15 @@ export default function ProjectPage({ user }: { user: User }) {
           </>
         )}
         {kind === "documents" && <ProjectDocuments key={id} snapshot={d} files={namedFiles} only={only}
-          onOnlyChange={value => setParams(current => {
-            const next = new URLSearchParams(current);
-            if (value) next.set("pending", "1"); else next.delete("pending");
-            return next;
-          })}
+          onOnlyChange={setOnly}
           onSave={(row, field, from, to) => save("documents", row, field, from, to)}
           onAdd={(name, newId) => add("documents", { name }, newId)}
           onDelete={row => del("documents", row)}
           onRefresh={() => refresh(true)}
         />}
-        {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} onRefresh={() => refresh(true)} />}
+        {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} onRefresh={() => refresh(true)}
+          listTools={<Toolbar only={only} setOnly={setOnly} onlyLabel="只看待到货"
+            exportPath={`${base}/export.xlsx?kind=items`} importPath={`${base}/import/items`} onRefresh={() => void refresh(true)} />} />}
       </section>
       <div className="page-footnote">
         <span className="sync-dot" />

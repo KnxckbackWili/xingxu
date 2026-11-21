@@ -19,6 +19,16 @@ const base: Snapshot & { item_movements: any[] } = {
 beforeEach(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: true }));
 afterEach(() => vi.clearAllMocks());
 
+it("物品台账和流转记录分别显示对应工具", () => {
+  render(<SiteItems snapshot={base} projectId="p1" onRefresh={vi.fn()} listTools={<button>只看待到货</button>} />);
+  expect(screen.getByRole("button", {name: "只看待到货"})).toBeVisible();
+  expect(screen.queryByRole("button", {name: "导出流转记录"})).toBeNull();
+  fireEvent.click(screen.getByRole("radio", {name: "流转记录"}));
+  expect(screen.queryByRole("button", {name: "只看待到货"})).toBeNull();
+  expect(screen.getByRole("button", {name: "导出流转记录"})).toBeVisible();
+  expect(screen.getByText("只看借出未还")).toBeVisible();
+});
+
 it("归还关联指定借出，轮询不会覆盖草稿，失败重试复用流水编号", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
   vi.mocked(post).mockRejectedValueOnce(new Error("网络暂时不可用")).mockResolvedValueOnce({ accepted: true });

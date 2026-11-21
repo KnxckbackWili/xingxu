@@ -1,12 +1,22 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button, Select, Tag, message } from "antd";
-import { UndoOutlined } from "@ant-design/icons";
+import { ReloadOutlined, UndoOutlined } from "@ant-design/icons";
 import { api, post } from "../api/client";
 import { dateText, labels, list, type Row } from "../api/types";
 import { formatYuan } from "../api/money";
 import { EmptyState, PageTitle } from "../components/Shared";
 import Person from "../components/Person";
+function HistoryChange({before, after}: {before: string; after: string}) {
+  const change = <p className="history-change">
+    <del>{before}</del><span aria-label="改为">→</span><span>{after}</span>
+  </p>;
+  if (Math.max(before.length, after.length) <= 120 && !/[\n].*[\n]/s.test(before + after)) return change;
+  return <details className="history-long-change">
+    <summary><span>查看完整变更</span><small>{after}</small></summary>
+    {change}
+  </details>;
+}
 export default function History() {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Row[]>([]),
@@ -14,16 +24,19 @@ export default function History() {
     [people, setPeople] = useState<Row[]>([]),
     [more, setMore] = useState(false),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(true);
+  const latestRequest = useRef(0);
   const project = params.get("project_id") || "",
     user = params.get("user_id") || "";
   const load = async (append = false) => {
+    const request = ++latestRequest.current;
     setBusy(true);
     try {
       const query = new URLSearchParams(params);
       if (append && rows.length)
         query.set("before", String(rows[rows.length - 1].seq));
       const d = await api(`/history?${query}`);
+      if (request !== latestRequest.current) return;
       const entries = list(d);
       setRows((x) => (append ? [...x, ...entries] : entries));
       setMore(d.has_more ?? entries.length === 100);
@@ -36,14 +49,28 @@ export default function History() {
       });
       setError("");
     } catch (e) {
-      setError((e as Error).message);
+      if (request === latestRequest.current) setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (request === latestRequest.current) setBusy(false);
     }
   };
   useEffect(() => {
-    void api("/overview").then((d) => setProjects(d.projects || []));
+    let active = true;
+    void api("/overview").then(d => { if (active) setProjects(d.projects || []); }).catch(() => {});
+    void api("/people").then(d => {
+      if (active) setPeople(current => {
+        const all = new Map<string, Row>(list(d).map(row => [row.id, {id: row.id, name: row.display_name}]));
+        current.forEach(row => { if (!all.has(row.id)) all.set(row.id, row); });
+        return [...all.values()];
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    setRows([]);
+    setMore(false);
     void load();
+    return () => { ++latestRequest.current; };
   }, [project, user]);
   const setFilter = (key: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -98,15 +125,14 @@ export default function History() {
   };
   return (
     <>
-      <PageTitle
-        eyebrow="共同记录，清晰留痕"
-        title="操作记录"
-        description="每一次修改都有来源。删除的记录在 30 天内可以恢复。"
-      />
-      <section className="surface">
+      <PageTitle title="操作记录" actions={<Button icon={<ReloadOutlined />} loading={busy}
+        onClick={() => void load()}>刷新</Button>} />
+      <section className="surface history-surface">
         <div className="history-filters">
           <Select
             allowClear
+            aria-label="按项目筛选记录"
+            showSearch optionFilterProp="label"
             placeholder="全部项目"
             value={project || undefined}
             options={projects.map((p) => ({ value: p.id, label: p.name }))}
@@ -114,25 +140,28 @@ export default function History() {
           />
           <Select
             allowClear
+            aria-label="按人员筛选记录"
+            showSearch optionFilterProp="label"
             placeholder="全部人员"
             value={user || undefined}
             options={people.map((p) => ({ value: p.id, label: p.name }))}
             onChange={(v) => setFilter("user_id", v || "")}
           />
-          <Button loading={busy} onClick={() => void load()}>
-            刷新
-          </Button>
         </div>
         {error && <Alert type="error" message={error} />}
-        <div className="history-list">
-          {rows.map((r) => (
-            <article className="history-row" key={r.seq}>
+        <div className="history-list" aria-busy={busy}>
+          {rows.map((r, index) => {
+            const [day, time] = dateText(r.created_at).split(" ");
+            return <Fragment key={r.seq}>
+            {day !== "—" && (!index || day !== dateText(rows[index - 1].created_at).split(" ")[0]) &&
+              <h2 className="history-day">{day}</h2>}
+            <article className="history-row">
               <div className="history-avatar">
                 <Person name={r.user_name} />
               </div>
               <div className="history-content">
                 <div>
-                  <Tag>
+                  <Tag data-action={r.action}>
                     {(
                       {
                         create: "新增",
@@ -152,17 +181,14 @@ export default function History() {
                   )}
                 </div>
                 {r.action === "update" && (
-                  <p className="history-change">
-                    <del>{display(r.old_value, r.field, r.new_value)}</del>
-                    <span>→</span>
-                    <span>{display(r.new_value, r.field, r.old_value)}</span>
-                  </p>
+                  <HistoryChange before={display(r.old_value, r.field, r.new_value)}
+                    after={display(r.new_value, r.field, r.old_value)} />
                 )}
                 <small>
                   {r.project_name ||
                     projects.find((p) => p.id === r.project_id)?.name ||
                     "系统资料"}{" "}
-                  · {dateText(r.created_at)}
+                  {time && <> · <time dateTime={r.created_at} title={dateText(r.created_at)}>{time}</time></>}
                 </small>
               </div>
               {r.can_restore && (
@@ -171,12 +197,13 @@ export default function History() {
                 </Button>
               )}
             </article>
-          ))}
+            </Fragment>;
+          })}
         </div>
-        {!rows.length && !busy && (
+        {!rows.length && !busy && !error && (
           <EmptyState
-            title="这里还没有操作记录"
-            description="新建项目或修改记录后，会自动显示在这里。"
+            title={project || user ? "没有匹配的操作记录" : "这里还没有操作记录"}
+            description={project || user ? "可更换项目、人员或清空筛选。" : "新建项目或修改记录后，会自动显示在这里。"}
           />
         )}
         {more && (
