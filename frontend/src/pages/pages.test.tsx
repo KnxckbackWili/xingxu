@@ -626,6 +626,7 @@ describe("主要页面", () => {
   it("统一事务页按分类直接勾选原工作记录，无需打开详情", async () => {
     project("plan?scope=project");
     const category = screen.getByRole("region", { name: "分类 准备" });
+    fireEvent.click(within(category).getByRole("button", {name: "展开分类 准备"}));
     const transaction = within(category).getByRole("article", { name: "事务 现场确认" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(within(transaction).getByRole("button", { name: "完成 现场确认" }));

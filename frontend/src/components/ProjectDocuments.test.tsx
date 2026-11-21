@@ -57,10 +57,27 @@ it("必交缺口排除选交和已交资料，按车和按项目分别定位要�
   expect(screen.queryByRole("button", {name: docButton("到场点检表 · AGV-02")})).not.toBeInTheDocument();
 });
 
+it("进入资料清单默认收起全部分组并保留待交数量，可按组或批量展开", () => {
+  const { rerender } = render(page());
+  const entry = within(screen.getByRole("region", {name: "事务资料 入场前核对"})).getByRole("button");
+  const inspect = within(screen.getByRole("region", {name: "事务资料 车辆到场点检"})).getByRole("button");
+  expect(entry).toHaveAttribute("aria-expanded", "false");
+  expect(inspect).toHaveAttribute("aria-expanded", "false");
+  expect(entry).toHaveTextContent("待交 1");
+  expect(screen.queryByRole("button", {name: docButton("进场签字表")})).not.toBeInTheDocument();
+  fireEvent.click(entry);
+  rerender(page({...data, rev: 2}));
+  expect(screen.getByRole("button", {name: docButton("进场签字表")})).toBeVisible();
+  expect(inspect).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", {name: "全部展开"}));
+  expect(inspect).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(screen.getByRole("button", {name: "全部收起"}));
+  expect(entry).toHaveAttribute("aria-expanded", "false");
+  expect(inspect).toHaveAttribute("aria-expanded", "false");
+});
+
 it("已交按资料项统计，多附件只算一项，编号和文件名都能搜到对应资料", () => {
   render(page());
-  expect(screen.getByRole("button", {name: docButton("进场签字表")})).toBeVisible();
-  expect(screen.queryByRole("button", {name: docButton("到场点检表 · AGV-02")})).not.toBeInTheDocument();
   const submitted = screen.getByRole("button", {name: "已交"});
   expect(submitted).toHaveTextContent(/^已交\s*1$/);
   fireEvent.click(submitted);

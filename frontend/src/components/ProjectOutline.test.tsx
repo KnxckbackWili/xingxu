@@ -80,6 +80,10 @@ const CurrentLocation = () => <output aria-label="当前筛选地址">{useLocati
 const managedView = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => <ConfigProvider locale={zhCN} theme={{token:{motion:false}}}><MemoryRouter initialEntries={[url]}><CurrentLocation /><ProjectOutline data={data} files={data.files} onSave={save} onMark={mark} onRefresh={vi.fn().mockResolvedValue(undefined)} /></MemoryRouter></ConfigProvider>;
 const renderManaged = (data = sample, url = '/projects/p1/plan', save = vi.fn().mockResolvedValue(undefined), mark = vi.fn().mockResolvedValue(undefined)) => render(managedView(data,url,save,mark));
 
+function expandCategory(name: string) {
+  fireEvent.click(screen.getByRole('button', {name: '展开分类 ' + name}));
+}
+
 it('展开已完成记录可查看人员和时间，取消完成后事务回到清单', async () => {
  const doneAt='2026-11-15T10:30:00Z';
  const data={...sample,users:[{id:'u1',display_name:'张工'}],work:[{...sample.work[0],done:true,done_by:'u1',done_at:doneAt}],marks:[{id:'m1',vehicle_id:'v1',step_id:'s1',done_by_name:'李工',done_at:doneAt}]};
@@ -157,11 +161,11 @@ it('完成的分类自动收起，仍可按汇总找到待交资料，搜索和�
   expect(group.getByRole('article', {name: '事务 现场流程梳理'})).toBeVisible();
 });
 
-it('全部收起和展开控制每个分类，点分类只影响当前分类', () => {
-  renderManaged(duplicateCategories);
+it('普通入口默认全部收起，可以展开单个或全部，重新进入时恢复收起', () => {
+  const view = renderManaged(duplicateCategories);
   const first = screen.getByRole('region', {name: '分类 1 检查'});
   const second = screen.getByRole('region', {name: '分类 2 检查'});
-  fireEvent.click(screen.getByRole('button', {name: '全部收起'}));
+  expect(screen.getByRole('button', {name: '全部收起'})).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryAllByRole('article')).toHaveLength(0);
   fireEvent.click(within(second).getByRole('button', {name: '展开分类 2 检查'}));
   expect(within(first).queryAllByRole('article')).toHaveLength(0);
@@ -170,6 +174,13 @@ it('全部收起和展开控制每个分类，点分类只影响当前分类', (
   expect(screen.queryAllByRole('article')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', {name: '全部展开'}));
   expect(screen.getAllByRole('article')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', {name: '全部收起'}));
+  expect(screen.queryAllByRole('article')).toHaveLength(0);
+  expandCategory('1 检查');
+  view.unmount();
+  renderManaged(duplicateCategories);
+  expect(screen.queryAllByRole('article')).toHaveLength(0);
+  expect(screen.getAllByRole('button', {name: /^展开分类 /})).toHaveLength(2);
 });
 
 it('勾选成功后自动收起，逐车最后一台确认后即使采购待到货也收起', async () => {
@@ -177,6 +188,7 @@ it('勾选成功后自动收起，逐车最后一台确认后即使采购待到�
   const data = {...sample, documents: [], items: [item], marks: [{id: 'm1', step_id: 's1', vehicle_id: 'v1'}]};
   const save = vi.fn().mockResolvedValue(undefined);
   const view = renderManaged(data, undefined, save);
+  fireEvent.click(screen.getByRole('button', {name: '收起完成'}));
   const complete = screen.getByRole('button', {name: '完成 现场确认'});
   complete.focus();
   fireEvent.click(complete);
@@ -198,6 +210,7 @@ it('项目和逐车检查要点直接展示，可勾选办理和逐车展开，�
  const save=vi.fn().mockResolvedValue(undefined), mark=vi.fn().mockResolvedValue(undefined);
  const data={...sample,work:[{...sample.work[0], checks:[{id:'c2',name:'现场通道畅通',description:'按现场预定路线检查通道净宽',required:true,safety:true}]}]};
  renderManaged(data,undefined,save,mark);
+ expandCategory('实施准备');
  expect(screen.getByRole('region',{name:'分类 实施准备'})).toBeVisible();
  const workRow = within(screen.getByRole('article', {name:'事务 现场确认'}));
  expect(workRow.getByText('现场通道畅通')).toBeVisible();
@@ -258,6 +271,7 @@ it('分类内回车新增失败保留UUID，可连续录三项不弹详情',asyn
  fireEvent.keyDown(input,{key:'Enter',code:'Enter'});fireEvent.keyUp(input,{key:'Enter',code:'Enter'});await waitFor(()=>expect(input).toHaveValue(''));
  const first=vi.mocked(post).mock.calls[0][1];
  expect(post).toHaveBeenLastCalledWith('/projects/p1/work',{id:first.id,name:'临时现场点检',stage:'实施准备',chapter:'1 实施准备',note:''});
+ expect(input).toBeVisible();
  expect(input).toHaveFocus();
  for(const name of ['二次核对','复核参数']){fireEvent.change(input,{target:{value:name}});fireEvent.keyDown(input,{key:'Enter',code:'Enter'});fireEvent.keyUp(input,{key:'Enter',code:'Enter'});await waitFor(()=>expect(input).toHaveValue(''));}
  expect(post).toHaveBeenCalledTimes(4);expect(new Set(vi.mocked(post).mock.calls.map(call=>call[1].id)).size).toBe(3);
@@ -279,7 +293,9 @@ it.each(['work','steps'] as const)('完整新增 %s 失败后保留所有填写�
 
 it('详情内分类CAS冲突保留草稿并重试',async()=>{
  vi.mocked(patch).mockRejectedValueOnce(new ApiError(409,{field:'stage',current:'同事分类',message:'已被修改'})).mockResolvedValueOnce({});
- renderManaged({...sample,work:[{...sample.work[0],stage:'实施准备'}]});fireEvent.click(screen.getByRole('button',{name:'查看详情 现场确认'}));
+ renderManaged({...sample,work:[{...sample.work[0],stage:'实施准备'}]});
+ expandCategory('实施准备');
+ fireEvent.click(screen.getByRole('button',{name:'查看详情 现场确认'}));
  fireEvent.click(await screen.findByRole('button',{name:'修改分类'}));await screen.findByText('修改事务分类');
  fireEvent.change(screen.getByRole('combobox',{name:'事务所属分类'}),{target:{value:'现场复核'}});fireEvent.click(screen.getByRole('button',{name:'保存分类'}));
  await screen.findByText('分类被同事修改，你的填写已保留。');expect(screen.getByRole('combobox',{name:'事务所属分类'})).toHaveValue('现场复核');
@@ -289,6 +305,7 @@ it('详情内分类CAS冲突保留草稿并重试',async()=>{
 
 it('删除只在详情内，确认保留资料物品并能撤销',async()=>{
  const confirm=vi.spyOn(Modal,'confirm').mockReturnValue({destroy:vi.fn(),update:vi.fn()});renderManaged();
+ expandCategory('实施准备');
  expect(screen.queryByRole('button',{name:'删除事务'})).not.toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'查看详情 现场确认'}));
  fireEvent.click(await screen.findByRole('button',{name:'删除事务'}));
  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({content:expect.stringContaining('关联资料和物品继续保留')}));
@@ -313,6 +330,7 @@ it('轮询完成并移组时保留行内草稿，切换筛选先确认',async()=
 
 it('行内名称说明保存失败保留内容和开始编辑的原值',async()=>{
  const save=vi.fn().mockRejectedValueOnce(new Error('保存失败')).mockResolvedValue(undefined);renderManaged(sample,undefined,save);
+ expandCategory('实施准备');
  const row=screen.getByRole('article',{name:'事务 现场确认'});fireEvent.click(within(row).getByRole('button',{name:'编辑事务名称'}));
  fireEvent.change(within(row).getByRole('textbox',{name:'事务名称'}),{target:{value:'修正名称'}});fireEvent.blur(within(row).getByRole('textbox',{name:'事务名称'}));
  expect(await within(row).findByText('保存失败')).toBeVisible();expect(within(row).getByRole('textbox',{name:'事务名称'})).toHaveValue('修正名称');
@@ -324,6 +342,7 @@ it('行内名称说明保存失败保留内容和开始编辑的原值',async()=
 
 it('分类最后一项被同事删除时快速新增草稿仍保留',()=>{
  const data={...sample,steps:[],documents:[]};const {rerender}=renderManaged(data);
+ expandCategory('实施准备');
  const input=screen.getByPlaceholderText('添加「实施准备」事务，回车保存');fireEvent.change(input,{target:{value:'尚未提交的新事务'}});
  rerender(managedView({...data,work:[]}));expect(screen.getByPlaceholderText('添加「实施准备」事务，回车保存')).toHaveValue('尚未提交的新事务');
 });
@@ -333,6 +352,7 @@ it.each([['1 检查','2 检查'],['1 发车 / 1.1 检查','2 到场 / 2.1 检查
  const {rerender}=renderManaged(data);
  expect(screen.getByRole('region',{name:`分类 ${firstPath}`})).toBeVisible();
  const second=screen.getByRole('region',{name:`分类 ${secondPath}`});
+ expandCategory(secondPath);
  const input=within(second).getByPlaceholderText('添加「检查」事务，回车保存');input.focus();fireEvent.change(input,{target:{value:'第二分类新事务'}});
  fireEvent.keyDown(input,{key:'Enter',code:'Enter'});fireEvent.keyUp(input,{key:'Enter',code:'Enter'});
  await waitFor(()=>expect(input).toHaveValue(''));
@@ -345,13 +365,17 @@ it.each([['1 检查','2 检查'],['1 发车 / 1.1 检查','2 到场 / 2.1 检查
 
 const duplicateCategories = {...sample,steps:[],documents:[],work:[{id:'a',name:'第一项',number:'1.1',chapter:'1 检查',stage:'检查',done:false},{id:'b',name:'第二项',number:'2.1',chapter:'2 检查',stage:'检查',done:false}]};
 it('旧分类未改直接保存不发送PATCH，也不改写历史chapter',async()=>{
- renderManaged(duplicateCategories);fireEvent.click(screen.getByRole('button',{name:'查看详情 第一项'}));fireEvent.click(await screen.findByRole('button',{name:'修改分类'}));
+ renderManaged(duplicateCategories);
+ expandCategory('1 检查');
+ fireEvent.click(screen.getByRole('button',{name:'查看详情 第一项'}));fireEvent.click(await screen.findByRole('button',{name:'修改分类'}));
  expect(await screen.findByRole('combobox',{name:'事务所属分类'})).toHaveValue('1 检查');
  fireEvent.click(screen.getByRole('button',{name:'保存分类'}));await waitFor(()=>expect(screen.queryByRole('combobox',{name:'事务所属分类'})).not.toBeInTheDocument());expect(patch).not.toHaveBeenCalled();
 });
 
 it('修改分类可区分同名选项，保留选中原路径且stage保持显示名',async()=>{
- renderManaged(duplicateCategories);fireEvent.click(screen.getByRole('button',{name:'查看详情 第一项'}));fireEvent.click(await screen.findByRole('button',{name:'修改分类'}));
+ renderManaged(duplicateCategories);
+ expandCategory('1 检查');
+ fireEvent.click(screen.getByRole('button',{name:'查看详情 第一项'}));fireEvent.click(await screen.findByRole('button',{name:'修改分类'}));
  const input=await screen.findByRole('combobox',{name:'事务所属分类'});fireEvent.change(input,{target:{value:''}});fireEvent.keyDown(input,{key:'ArrowDown',code:'ArrowDown'});
  expect(screen.getByText('1 检查',{selector:'.ant-select-item-option-content'})).toBeInTheDocument();
  fireEvent.click(screen.getByText('2 检查',{selector:'.ant-select-item-option-content'}));fireEvent.click(screen.getByRole('button',{name:'保存分类'}));
@@ -362,6 +386,7 @@ it('定位同名分类时焦点到对应标题，保留其他分类的快速新�
   renderManaged(duplicateCategories);
   const first = screen.getByRole('region', {name:'分类 1 检查'});
   const second = screen.getByRole('region', {name:'分类 2 检查'});
+  expandCategory('1 检查');
   const input = within(first).getByPlaceholderText('添加「检查」事务，回车保存');
   fireEvent.change(input, {target:{value:'待补充'}});
   fireEvent.click(screen.getByRole('button',{name:'筛选与工具'}));

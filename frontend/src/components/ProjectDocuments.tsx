@@ -92,9 +92,8 @@ export default function ProjectDocuments({ snapshot, files, only, onOnlyChange, 
     rows: group.rows.filter(row => status === "all" || (status === "pending" ? row.pending : row.attachments.length > 0)),
   })).filter(group => group.rows.length);
   const filter = JSON.stringify([term, vehicle, status]);
-  const first = shown.find(group => group.rows.some(row => row.pending)) || shown[0];
   const isOpen = (key: string) => (fold?.filter === filter ? fold.open.get(key) : undefined)
-    ?? Boolean(term || vehicle || status !== "all" || key === first?.key);
+    ?? Boolean(term || vehicle || status !== "all");
   const allOpen = shown.length > 0 && shown.every(group => isOpen(group.key));
   const toggleGroup = (key: string) => {
     const open = new Map(fold?.filter === filter ? fold.open : undefined);

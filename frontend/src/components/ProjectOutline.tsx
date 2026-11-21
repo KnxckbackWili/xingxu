@@ -23,7 +23,7 @@ const foldOptions = [
 type FoldMode = typeof foldOptions[number]['mode'];
 type CategoryMode = FoldMode | 'documents' | 'items';
 type ListView = { mode: FoldMode; categories: Map<string, CategoryMode> };
-const automaticView: ListView = { mode: 'auto', categories: new Map() };
+const collapsedView: ListView = { mode: 'closed', categories: new Map() };
 const matchingView: ListView = { mode: 'open', categories: new Map() };
 
 const kindLabels = { work: '项目一次', step: '每车一次', item: '历史物品', document: '历史资料', group: '分类' };
@@ -49,7 +49,7 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   const [detailSection, setDetailSection] = useState('');
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(new Set<string>());
-  const [browseView, setBrowseView] = useState(automaticView);
+  const [browseView, setBrowseView] = useState(collapsedView);
   const [searchView, setSearchView] = useState<{ query: string; view: ListView }>();
   const [dirtyTasks, setDirtyTasks] = useState(new Map<string, ListedTask>());
   const [quickDirty, setQuickDirty] = useState(new Set<string>());
@@ -118,7 +118,7 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
   };
   const setCategory = (key: string, mode: CategoryMode) => {
     const categories = new Map(view.categories);
-    if (categories.get(key) === mode) categories.delete(key);
+    if (view.mode === mode || categories.get(key) === mode) categories.delete(key);
     else categories.set(key, mode);
     const apply = () => changeView({ ...view, categories });
     const editingHere = quickDirty.has(key) || [...dirtyTasks.values()].some(task => task.categoryKey === key);
@@ -303,6 +303,12 @@ export default function ProjectOutline({ data, files, onSave, onMark, onRefresh 
           <div className="transaction-quick-add" hidden={!isOpen} onChangeCapture={event => { const value = (event.target as HTMLInputElement).value; if (value) quickCategories.current.set(key, { name: group.name, chapter: group.chapter }); else quickCategories.current.delete(key); setQuickDirty(old => { const next = new Set(old); value ? next.add(key) : next.delete(key); return next; }); }}>
             <AddRow placeholder={`添加${group.name ? `「${group.name}」` : ''}事务，回车保存`} onAdd={async (name,id) => {
               await withWrite(async () => { await post(`/projects/${data.project.id}/work`, {id,name,stage:group.name,chapter:group.chapter,note:''}); await onRefresh(); });
+              // Clearing a search after adding must keep this category available for the next entry.
+              if (query) setBrowseView(previous => {
+                const mode = previous.categories.get(key) ?? previous.mode;
+                if (mode === 'open' || mode === 'auto') return previous;
+                return { ...previous, categories: new Map(previous.categories).set(key, 'open') };
+              });
               quickCategories.current.delete(key); setQuickDirty(old => { const next = new Set(old); next.delete(key); return next; }); clearFilters();
             }} />
           </div>
