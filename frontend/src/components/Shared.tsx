@@ -17,7 +17,7 @@ import {
   DeleteOutlined,
   CameraOutlined,
 } from "@ant-design/icons";
-import { api, download, remove, post } from "../api/client";
+import { api, download, filePreviewHref, remove, post } from "../api/client";
 import { dateText, type Row } from "../api/types";
 import Person from "./Person";
 export function PageTitle({
@@ -407,16 +407,9 @@ export function FileArea({
         <div className="file-entry" key={f.id}>
           <FileOutlined />
           <div className="file-details">
-            <button
-              className="link-button"
-              onClick={() =>
-                download(
-                  `/files/${f.id}${/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(f.mime) ? "?preview=1" : ""}`,
-                )
-              }
-            >
+            <a className="link-button" href={filePreviewHref("files", f.id)} target="_blank" rel="noopener">
               {f.filename}
-            </button>
+            </a>
             <small>
               {Math.max(1, Math.round(f.size / 1024))} KB ·{" "}
               <Person

@@ -412,7 +412,8 @@
 .asset-library-tools { display: flex; gap: 8px; align-items: center; }
 .asset-library-list { max-height: 340px; overflow: auto; }
 .asset-library-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--agv-border-soft); }
-.asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { min-width: 0; overflow-wrap: anywhere; }
+.asset-library-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { align-items: center; justify-content: center; min-width: 32px; }
 @container (max-width: 440px) {
   .item-reference-heading { flex-wrap: wrap; }
   .item-reference-heading .ant-input { flex-basis: calc(100% - 30px); }
@@ -420,6 +421,8 @@
 }
 @media (max-width: 767px) {
   .template-asset-picker .ant-btn, .template-asset-picker .ant-input, .asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { min-height: 44px; }
+  .asset-library-row .ant-checkbox-wrapper, .asset-library-row .ant-radio-wrapper { min-width: 44px; }
+  .asset-library-name { display: flex; align-items: center; min-height: 44px; }
   .asset-library-tools { flex-wrap: wrap; }
   .asset-library-tools > .ant-input-affix-wrapper { flex: 1 1 180px; }
 }

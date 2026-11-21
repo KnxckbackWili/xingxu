@@ -37,11 +37,13 @@
 
 ## 文件
 
+`GET /files/{id}/preview` 和 `GET /template-assets/{id}/preview` 在核对账号与文件归属后返回预览类型、文件名和大小。文档、表格、幻灯片及压缩包返回有大小限制的内容或目录摘要，超出显示范围时标记 `truncated`。支持的 Office 文件还会列出内嵌插图，`…/preview/images/{index}` 使用清单返回的索引读取单张图片。两个资源入口均支持条件请求，权限检查先于缓存命中。
+
 `POST /projects/{id}/files` 接收 multipart `file`、`owner_kind`（document/issue/visit-task/visit-check/other）、`owner_id`。其他文件不传 owner_id。关联资料、问题、进退场事务或点检项必须存在且属于这个项目。已完成的进退场事务需要先重新编辑才能变更附件；已撤场批次的附件只读，仍可下载。
 
 默认单个文件200MB，`MAX_UPLOAD_MB` 可设置正整数上限。按块写入磁盘，失败清除未提交原件；磁盘使用UUID，不使用客户端路径。活动网页和可执行文件被拒绝，图片类型按实际文件头判断。
 
-`GET /files/{id}` 默认以附件下载；`?preview=1` 仅允许图片和PDF内联预览。`DELETE /files/{id}` 软删除，`POST /files/{id}/restore` 在30天内恢复。已删除父资料、问题或项目的文件不能直接下载。
+`GET /files/{id}` 默认下载原件。`?preview=1` 对经文件头识别的图片、PDF 和常见音视频提供浏览器内联读取及 Range 响应。`DELETE /files/{id}` 软删除，`POST /files/{id}/restore` 在30天内恢复。已删除父资料、问题或项目的文件不能直接下载。
 
 ## 普通 Excel
 
@@ -65,7 +67,7 @@
 
 `reference_docs` 保存 `{id,name,asset_id,note}`；`purchases` 保存 `{id,name,spec,quantity,unit,note}`。参考文件必须属于当前模板。`files` 的原字段继续支持，另可用 `blank_asset_id` 指定填写样表。数组与其他字段一同使用 `from/to` 保存，冲突时整次拒绝，不部分覆盖。
 
-`GET/POST /templates/{id}/assets` 列出或上传本模板资料库中的实际文件，上传使用 multipart `file`；`GET /template-assets/{id}` 下载，`?preview=1` 对安全图片/PDF预览。文件上传规则与项目文件一致。选择参考资料与指定空白样表只是关联文件，不生成已提交成果。
+`GET/POST /templates/{id}/assets` 列出或上传本模板资料库中的实际文件，上传使用 multipart `file`；`GET /template-assets/{id}` 下载，`?preview=1` 与项目文件使用相同的内联规则。文件上传规则与项目文件一致。选择参考资料与指定空白样表只是关联文件，不生成已提交成果。
 
 创建项目后，参考文件和空白样表复制为项目独立文件；事务的 `reference_docs` 使用 `file_id`，资料清单项通过 `blank_file_id` 提供样表下载。模板之后的修改或删除不影响项目副本。采购生成关联 `work_id` 或 `step_id` 的物品需求，初始库存为零。每车事务的采购数量仍为此事务在项目中的总需求量，不随车数自动相乘。
 

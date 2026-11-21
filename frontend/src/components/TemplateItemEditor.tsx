@@ -13,7 +13,7 @@ import {
   PlusOutlined,
   RightOutlined,
 } from "@ant-design/icons";
-import { ApiError, download } from "../api/client";
+import { ApiError, download, filePreviewHref } from "../api/client";
 import { labels, uuid, type Row } from "../api/types";
 import "../styles/template-item-editor.css";
 import { TemplateAssetPicker } from "./TemplateAssetPicker";
@@ -595,6 +595,7 @@ export function TemplateItemEditor({
                             {entry.blank_asset_id ? "更换文件" : "选择或上传样表"}
                           </Button>
                           {entry.blank_asset_id && <>
+                            <Button type="link" href={filePreviewHref("template-assets", entry.blank_asset_id)} target="_blank" rel="noopener">查看样表</Button>
                             <Button type="link" onClick={() => download(`/template-assets/${entry.blank_asset_id}`)}>下载样表</Button>
                             <Button type="text" disabled={busy} onClick={() => entryChange("files", entry.id, { blank_asset_id: null })}>移除</Button>
                           </>}
@@ -681,7 +682,7 @@ export function TemplateItemEditor({
           <span className="item-entry-index">{index + 1}</span>
           <Input aria-label={`参考资料名称 ${index + 1}`} value={entry.name} disabled={busy} maxLength={500}
             onChange={(e) => entryChange("reference_docs", entry.id, { name: e.target.value })} />
-          <Button type="link" onClick={() => download(`/template-assets/${entry.asset_id}?preview=1`)}>查看</Button>
+          {entry.asset_id && <Button type="link" href={filePreviewHref("template-assets", entry.asset_id)} target="_blank" rel="noopener">查看</Button>}
           <Button type="text" danger icon={<DeleteOutlined />} disabled={busy} aria-label={`移除参考资料 ${index + 1}`}
             onClick={() => field("reference_docs", draft.reference_docs.filter((value) => value.id !== entry.id))} />
         </div>

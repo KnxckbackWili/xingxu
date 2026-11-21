@@ -5,7 +5,7 @@ import {
   CheckCircleOutlined, DownOutlined, DownloadOutlined, FileTextOutlined,
   PaperClipOutlined, RightOutlined, SearchOutlined, SettingOutlined,
 } from "@ant-design/icons";
-import { download } from "../api/client";
+import { download, filePreviewHref } from "../api/client";
 import type { Row, Snapshot } from "../api/types";
 import { AddRow, EditableCell } from "./EditableGrid";
 import { DocumentUploadButton, FileArea, ImportExcel } from "./Shared";
@@ -205,9 +205,13 @@ export default function ProjectDocuments({ snapshot, files, only, onOnlyChange, 
                   <span className={`doc-state ${attachments.length ? "submitted" : isPending ? "pending" : ""}`}>
                     {attachments.length ? "已交" : isPending ? "待交" : "选交未交"}
                   </span>
-                  {attachments.length ? <button className="doc-attachments" type="button" aria-label={`查看${doc.name}的 ${attachments.length} 个文件`}
-                    onClick={() => setSelectedId(doc.id)}><PaperClipOutlined aria-hidden />{attachments.length} 个文件</button>
-                    : <DocumentUploadButton projectId={snapshot.project.id} ownerId={doc.id} onRefresh={onRefresh} label={`上传${doc.name}`} />}
+                  {attachments.length === 1 && <a className="doc-attachments" aria-label={`预览 ${attachments[0].filename}`}
+                    href={filePreviewHref("files", attachments[0].id)} target="_blank" rel="noopener">
+                    <PaperClipOutlined aria-hidden />预览文件
+                  </a>}
+                  {attachments.length > 1 && <button className="doc-attachments" type="button" aria-label={`查看${doc.name}的 ${attachments.length} 个文件`}
+                    onClick={() => setSelectedId(doc.id)}><PaperClipOutlined aria-hidden />{attachments.length} 个文件</button>}
+                  {!attachments.length && <DocumentUploadButton projectId={snapshot.project.id} ownerId={doc.id} onRefresh={onRefresh} label={`上传${doc.name}`} />}
                 </article>
               ))}
             </div>
@@ -237,9 +241,10 @@ export default function ProjectDocuments({ snapshot, files, only, onOnlyChange, 
           {[selected.doc.code && `资料编号 ${selected.doc.code}`, selected.doc.template_no && `模板编号 ${selected.doc.template_no}`, selected.doc.number && `清单编号 ${selected.doc.number}`].filter(Boolean).join(" · ")}
         </p>}
         {!!selected.doc.note && <p className="doc-detail-note">{selected.doc.note}</p>}
-        {blank && <Button disabled={!blank.file} icon={<DownloadOutlined />} onClick={() => download(`/files/${blank.id}`)}>
-          {blank.file ? "下载空白样表" : "空白样表文件不可用"}
-        </Button>}
+        {blank && (blank.file ? <div className="doc-blank-actions">
+          <Button href={filePreviewHref("files", blank.id)} target="_blank" rel="noopener" icon={<FileTextOutlined aria-hidden />}>查看空白样表</Button>
+          <Button type="text" aria-label="下载空白样表" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${blank.id}`)} />
+        </div> : <Button disabled>空白样表文件不可用</Button>)}
         <section className="doc-submissions"><h3>提交文件 <small>{selected.attachments.length}</small></h3>
           <FileArea compact projectId={snapshot.project.id} ownerKind="document" ownerId={selected.doc.id}
             files={selected.attachments} onRefresh={onRefresh} />

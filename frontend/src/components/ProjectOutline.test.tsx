@@ -242,7 +242,9 @@ it('已办理但缺资料仍留在待办，参考和空表不算提交，采购�
  expect(screen.queryByText('检查表')).not.toBeInTheDocument();
  fireEvent.click(within(row).getByRole('button',{name:'资料待交 1'}));
  expect(await screen.findByText('检查表')).toBeVisible();
- fireEvent.click(screen.getByRole('button',{name:'安装指导书'}));expect(download).toHaveBeenCalledWith('/files/ref-file');
+ expect(screen.getByRole('link',{name:'安装指导书'})).toHaveAttribute('href','/preview/files/ref-file');
+ expect(screen.getByRole('link',{name:'查看空白模板'})).toHaveAttribute('href','/preview/files/blank');
+ fireEvent.click(screen.getByRole('button',{name:'下载安装指导书'}));expect(download).toHaveBeenCalledWith('/files/ref-file');
  fireEvent.click(screen.getByRole('button',{name:'下载空白模板'}));expect(download).toHaveBeenCalledWith('/files/blank');
  expect(screen.queryByText('空表.xlsx')).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'到货 充电线'}));

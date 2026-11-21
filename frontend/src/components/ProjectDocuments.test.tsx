@@ -93,6 +93,13 @@ it("已交按资料项统计，多附件只算一项，编号和文件名都能�
   expect(dialog.getByText("点检签字件.pdf")).toBeVisible();
 });
 
+it("资料只有一个附件时可直接打开原件预览", () => {
+  render(page({...data, files: data.files.filter(f => f.id !== "submitted2")}));
+  fireEvent.click(screen.getByRole("button", {name: "已交"}));
+  expect(screen.getByRole("link", {name: "预览 点检签字件.pdf"})).toHaveAttribute("href", "/preview/files/submitted1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("其他文件不混入事务资料、空白样表或已提交的成果文件", () => {
   render(page());
   fireEvent.click(screen.getByRole("button", {name: /其他文件/}));

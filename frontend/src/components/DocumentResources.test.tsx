@@ -63,8 +63,7 @@ it("资源可按车辆、用途或文件名搜索，保留只读预览下载以�
   expect(row.getByText("张工")).toBeVisible();
   expect(row.queryByRole("button", {name: "删除文件"})).not.toBeInTheDocument();
   expect(row.queryByText("上传文件")).not.toBeInTheDocument();
-  fireEvent.click(row.getByRole("button", {name: "检查规范.pdf"}));
-  expect(download).toHaveBeenCalledWith("/files/shared?preview=1");
+  expect(row.getByRole("link", {name: "检查规范.pdf"})).toHaveAttribute("href", "/preview/files/shared");
   fireEvent.click(row.getByRole("button", {name: "下载文件"}));
   expect(download).toHaveBeenCalledWith("/files/shared");
   fireEvent.change(search, {target: {value: "车辆.xlsx"}});

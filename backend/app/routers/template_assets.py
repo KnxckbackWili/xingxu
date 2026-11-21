@@ -1,8 +1,7 @@
 """Files owned by a template; project creation takes an independent byte copy."""
 import hashlib
 from uuid import uuid4
-from fastapi import APIRouter, Depends, File as Upload, UploadFile, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File as Upload, UploadFile, HTTPException, Request
 from sqlalchemy.orm import Session
 from app import config
 from app.db import get_db
@@ -12,6 +11,8 @@ from app.records import add_log, serialize, commit
 from app.routers.templates import get_template, touch
 from app.routers.files import clean_filename, file_path
 from app.services.template_assets import track_new_file
+from app.services.embedded_preview import embedded_image_response
+from app.services.file_preview import ensure_file, native_mime, original_response, preview_response
 
 router = APIRouter(prefix='/api', tags=['模板资料库'])
 
@@ -44,7 +45,7 @@ async def upload_asset(tid: str, file: UploadFile = Upload(...), user: User = De
                 if size > max(1, config.MAX_UPLOAD_MB) * 1024 * 1024:
                     raise HTTPException(413, f'单个文件不能超过 {config.MAX_UPLOAD_MB} MB')
                 if not head:
-                    head = chunk[:32]
+                    head = chunk[:256]
                 digest.update(chunk)
                 out.write(chunk)
         if not size:
@@ -55,13 +56,7 @@ async def upload_asset(tid: str, file: UploadFile = Upload(...), user: User = De
             raise HTTPException(401, '登录已失效，文件未保存')
         actor._session_version = actor_version
         recheck_user(db, actor)
-        mime = 'application/octet-stream'
-        for magic, value in ((b'%PDF-', 'application/pdf'), (b'\x89PNG\r\n\x1a\n', 'image/png'),
-                             (b'\xff\xd8\xff', 'image/jpeg'), (b'GIF87a', 'image/gif'), (b'GIF89a', 'image/gif')):
-            if head.startswith(magic):
-                mime = value
-        if head.startswith(b'RIFF') and head[8:12] == b'WEBP':
-            mime = 'image/webp'
+        mime = native_mime(head, filename) or 'application/octet-stream'
         asset = TemplateAsset(id=aid, template_id=tid, filename=filename, size=size, mime=mime,
                               sha256=digest.hexdigest(), storage_path=str(path.relative_to(config.DATA_DIR)), created_by=actor.id)
         track_new_file(db, path)
@@ -79,17 +74,33 @@ async def upload_asset(tid: str, file: UploadFile = Upload(...), user: User = De
         await file.close()
 
 
-@router.get('/template-assets/{aid}')
-@permission('authenticated')
-def download_asset(aid: str, preview: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def _get_asset(db, aid):
     asset = db.get(TemplateAsset, aid)
     if not asset or asset.deleted_at:
         raise HTTPException(404, '模板资料不存在')
     get_template(db, asset.template_id)
-    path = file_path(asset)
-    if not path.is_file():
-        raise HTTPException(404, '磁盘上的原文件不存在')
-    inline = preview and asset.mime in {'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'}
-    return FileResponse(path, media_type=asset.mime, filename=asset.filename,
-                        content_disposition_type='inline' if inline else 'attachment',
-                        headers={'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'private, no-store'})
+    db.close()  # Release the read transaction before preview generation or streaming.
+    return asset
+
+
+@router.get('/template-assets/{aid}')
+@permission('authenticated')
+def download_asset(aid: str, request: Request, preview: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    asset = _get_asset(db, aid)
+    return original_response(asset, file_path(asset), preview, request)
+
+
+@router.get('/template-assets/{aid}/preview')
+@permission('authenticated')
+def preview_asset(aid: str, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    asset = _get_asset(db, aid)
+    return preview_response(asset, file_path(asset), request)
+
+
+@router.get('/template-assets/{aid}/preview/images/{index}')
+@permission('authenticated')
+def preview_image(aid: str, index: int, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _get_asset(db, aid)
+    path = file_path(row)
+    ensure_file(path)
+    return embedded_image_response(path, row.filename, index, request=request)

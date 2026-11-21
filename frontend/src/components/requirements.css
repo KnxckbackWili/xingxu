@@ -18,7 +18,9 @@
 .requirement-purchase p { overflow-wrap: anywhere; margin: 8px 0; }
 .requirement-purchase > a { display: inline-flex; align-items: center; min-height: 44px; }
 .requirement-purchase .check-button { min-width: 44px; min-height: 44px; flex-shrink: 0; }
-.requirement-blank.ant-btn { margin-bottom: 10px; min-height: 44px; max-width: 100%; white-space: normal; height: auto; }
+.requirement-file-actions { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.requirement-file-actions .ant-btn { min-height: 44px; }
+.requirement-blank.ant-btn { max-width: 100%; white-space: normal; height: auto; }
 .requirement-checks { padding-left: 22px; }
 .requirement-checks li { margin-bottom: 16px; line-height: 1.7; overflow-wrap: anywhere; }
 .requirement-checks strong, .requirement-checks p { white-space: pre-line; }

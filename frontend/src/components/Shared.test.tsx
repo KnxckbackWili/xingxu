@@ -21,6 +21,8 @@ it('历史文件只读模式保留下载且不允许上传、删除或拖放写�
  const {container}=render(<FileArea readOnly projectId="p" ownerKind="visit-check" ownerId="c" files={[{id:'f',filename:'参数.zip',mime:'application/zip',size:120}]} onRefresh={()=>{}}/>);
  expect(screen.queryByRole('button',{name:'删除文件'})).not.toBeInTheDocument();
  expect(container.querySelector('input[type=file]')).toBeNull();
+ const preview=screen.getByRole('link',{name:'参数.zip'});
+ expect(preview).toHaveAttribute('href','/preview/files/f');expect(preview).toHaveAttribute('target','_blank');
  fireEvent.drop(container.querySelector('.file-area')!,{dataTransfer:{files:[new File(['x'],'fake.zip')]}});
  expect(api).not.toHaveBeenCalled();expect(remove).not.toHaveBeenCalled();
  await user.click(screen.getByRole('button',{name:'下载文件'}));

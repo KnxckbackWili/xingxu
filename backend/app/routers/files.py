@@ -1,13 +1,11 @@
 """普通流式上传、受认证的下载与三十天文件恢复。"""
 import hashlib
-import mimetypes
 import re
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File as Upload, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File as Upload, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app import config
@@ -15,6 +13,8 @@ from app.db import get_db
 from app.deps import get_current_user, permission, recheck_user
 from app.models import Document, File, Issue, User, Vehicle
 from app.records import add_log, project_or_404, serialize, touch_project
+from app.services.embedded_preview import embedded_image_response
+from app.services.file_preview import ensure_file, native_mime, original_response, preview_response
 from app.time_utils import utcnow
 
 router = APIRouter(prefix="/api", tags=["文件"])
@@ -79,7 +79,7 @@ async def upload_file(pid: str, file: UploadFile = Upload(...), owner_kind: str 
                 if size > limit:
                     raise HTTPException(413, f"单个文件不能超过 {config.MAX_UPLOAD_MB} MB")
                 if not head:
-                    head = chunk[:32]
+                    head = chunk[:256]
                 digest.update(chunk)
                 out.write(chunk)
         if not size:
@@ -91,17 +91,7 @@ async def upload_file(pid: str, file: UploadFile = Upload(...), owner_kind: str 
         actor._session_version = actor_version
         recheck_user(db, actor)
         validate_owner(db, pid, owner_kind, owner_id, writable=True)
-        mime = "application/octet-stream"
-        if head.startswith(b"%PDF-"):
-            mime = "application/pdf"
-        elif head.startswith(b"\x89PNG\r\n\x1a\n"):
-            mime = "image/png"
-        elif head.startswith(b"\xff\xd8\xff"):
-            mime = "image/jpeg"
-        elif head.startswith((b"GIF87a", b"GIF89a")):
-            mime = "image/gif"
-        elif head.startswith(b"RIFF") and head[8:12] == b"WEBP":
-            mime = "image/webp"
+        mime = native_mime(head, filename) or 'application/octet-stream'
         row = File(id=fid, project_id=pid, owner_kind=owner_kind, owner_id=owner_id or None, filename=filename, size=size, mime=mime, sha256=digest.hexdigest(), storage_path=str(path.relative_to(config.DATA_DIR)), created_by=actor.id)
         db.add(row)
         db.flush()
@@ -129,14 +119,24 @@ def get_file(db, fid, *, deleted=False, lock=False):
     return row, project
 
 
-@router.get("/files/{fid}")
-def download_file(fid: str, preview: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def readable_file(db, fid):
     row, _ = get_file(db, fid)
-    path = file_path(row)
-    if not path.is_file():
-        raise HTTPException(404, "磁盘上的原文件不存在")
-    inline = preview and row.mime in {"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"}
-    return FileResponse(path, media_type=row.mime, filename=row.filename, content_disposition_type="inline" if inline else "attachment", headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"})
+    # Columns are loaded; release the read transaction before parsing or streaming bytes.
+    db.close()
+    return row
+
+
+@router.get("/files/{fid}")
+def download_file(fid: str, request: Request, preview: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = readable_file(db, fid)
+    return original_response(row, file_path(row), preview, request)
+
+
+@router.get("/files/{fid}/preview")
+@permission("authenticated")
+def preview_file(fid: str, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = readable_file(db, fid)
+    return preview_response(row, file_path(row), request)
 
 
 @router.delete("/files/{fid}")
@@ -166,3 +166,12 @@ def restore_file(fid: str, user: User = Depends(get_current_user), db: Session =
         touch_project(db, project)
         db.commit()
     return serialize(row)
+
+
+@router.get('/files/{fid}/preview/images/{index}')
+@permission('authenticated')
+def preview_image(fid: str, index: int, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = readable_file(db, fid)
+    path = file_path(row)
+    ensure_file(path)
+    return embedded_image_response(path, row.filename, index, request=request)

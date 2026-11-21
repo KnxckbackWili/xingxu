@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Drawer, Select, Tag } from 'antd';
 import { DownloadOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
-import { download } from '../api/client';
+import { download, filePreviewHref } from '../api/client';
 import type { Row } from '../api/types';
 import { CheckButton, FileArea } from './Shared';
 import './requirements.css';
@@ -62,7 +62,10 @@ export function RequirementContent({ row, documents, files, vehicles, projectId,
       {references.length > 0 && <section aria-label="可查看资料" className="transaction-resources">
         <h3>可查看资料 <span className="count-label">{references.length}</span></h3>
         <ul className="requirement-references">{references.map(ref => <li key={ref.id}>
-          {ref.file_id ? <Button type="link" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${encodeURIComponent(ref.file_id)}`)}>{ref.name || '参考资料'}</Button> : <strong>{ref.name || '参考资料'}</strong>}
+          {ref.file_id ? <>
+            <Button type="link" href={filePreviewHref('files', ref.file_id)} target="_blank" rel="noopener" icon={<FileTextOutlined aria-hidden />}>{ref.name || '参考资料'}</Button>
+            <Button type="text" icon={<DownloadOutlined aria-hidden />} aria-label={`下载${ref.name || '参考资料'}`} onClick={() => download(`/files/${encodeURIComponent(ref.file_id)}`)} />
+          </> : <strong>{ref.name || '参考资料'}</strong>}
           {ref.note && <p className="requirement-note">{ref.note}</p>}
         </li>)}</ul>
       </section>}
@@ -96,7 +99,10 @@ export function DocumentRequirement({ doc, files, vehicles, projectId, onRefresh
     <div className="requirement-doc-title"><strong>{doc.code && `${doc.code} · `}{doc.name}</strong><div className="requirement-doc-badges"><Tag>{doc.required === false ? '选交' : '必交'}</Tag><span className={`requirement-submission-state ${submissions.length ? 'is-submitted' : doc.required === false ? 'is-optional' : 'is-pending'}`}>{submissions.length ? '已提交' : doc.required === false ? '未提交（选交）' : '待提交'}</span></div></div>
     <p className="muted">{doc.vehicle_id ? vehicles.find(v => v.id === doc.vehicle_id)?.vehicle_no || '每台车一份' : '项目交一份'}{doc.template_no ? ` · 模板编号：${doc.template_no}` : ''}</p>
     {doc.note && <p className="requirement-note">{doc.note}</p>}
-    {doc.blank_file_id && <Button className="requirement-blank" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${encodeURIComponent(doc.blank_file_id)}`)}>下载空白模板</Button>}
+    {doc.blank_file_id && <div className="requirement-file-actions">
+      <Button className="requirement-blank" href={filePreviewHref('files', doc.blank_file_id)} target="_blank" rel="noopener" icon={<FileTextOutlined aria-hidden />}>查看空白模板</Button>
+      <Button type="text" aria-label="下载空白模板" icon={<DownloadOutlined aria-hidden />} onClick={() => download(`/files/${encodeURIComponent(doc.blank_file_id)}`)} />
+    </div>}
     <FileArea compact projectId={projectId} ownerKind="document" ownerId={doc.id} files={submissions} onRefresh={onRefresh} />
   </article>;
 }

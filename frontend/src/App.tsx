@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -78,15 +78,22 @@ type SessionView = {
   setUser: Dispatch<SetStateAction<User | undefined>>;
 };
 const SessionContext = createContext<SessionView | undefined>(undefined);
-function SessionRoutes() {
+const FilePreview = lazy(() => import("./pages/FilePreview"));
+function SessionRoutes({ preview = false }: { preview?: boolean }) {
   const session = useContext(SessionContext)!;
-  return session.checking ? <Loading /> : session.user ? <Shell
+  if (session.checking) return <Loading />;
+  if (!session.user) return <ConfigProvider theme={loginTheme}><Login onLogin={session.setUser} /></ConfigProvider>;
+  if (preview) return <Suspense fallback={<Loading />}><FilePreview /></Suspense>;
+  return <Shell
     user={session.user} dark={session.dark} setDark={session.setDark}
     onLogout={() => session.setUser(undefined)}
-  /> : <ConfigProvider theme={loginTheme}><Login onLogin={session.setUser} /></ConfigProvider>;
+  />;
 }
 // A data router lets editors block in-app Back/Forward as well as link navigation.
-const appRouter = createBrowserRouter([{ path: "*", element: <SessionRoutes /> }]);
+const appRouter = createBrowserRouter([
+  { path: "/preview/:source/:id", element: <SessionRoutes preview /> },
+  { path: "*", element: <SessionRoutes /> },
+]);
 export default function App() {
   const [user, setUser] = useState<User>(),
     [checking, setChecking] = useState(true),

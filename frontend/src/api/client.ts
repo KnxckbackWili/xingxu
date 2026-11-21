@@ -77,6 +77,8 @@ export const patch = (path: string, body: any) =>
 export const put = (path: string, body: any) =>
   api(path, { method: "PUT", body: JSON.stringify(body) });
 export const remove = (path: string) => api(path, { method: "DELETE" });
+export const filePreviewHref = (source: "files" | "template-assets", id: string) =>
+  `/preview/${source}/${encodeURIComponent(id)}`;
 export const download = (path: string) => {
   if (new URL(path, window.location.origin).searchParams.get("preview") === "1") {
     window.open(`/api${path}`, "_blank", "noopener");

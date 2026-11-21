@@ -39,10 +39,10 @@ async def security(request:Request,call_next):
             csrf=request.cookies.get(config.COOKIE_CSRF_NAME,'');header=request.headers.get('x-csrf-token','')
             if not csrf or not hmac.compare_digest(csrf,header):return JSONResponse({'detail':'CSRF 校验失败，请刷新页面'},status_code=403)
     response=await call_next(request)
-    response.headers['X-Content-Type-Options']='nosniff';response.headers['X-Frame-Options']='DENY'
+    response.headers['X-Content-Type-Options']='nosniff';response.headers.setdefault('X-Frame-Options','DENY')
     if config.FORCE_HTTPS:response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
     response.headers['Referrer-Policy']='same-origin';response.headers['Permissions-Policy']='camera=(self), microphone=(), geolocation=()'
-    if request.url.path.startswith('/api'):response.headers['Cache-Control']='private, no-cache'
+    if request.url.path.startswith('/api'):response.headers.setdefault('Cache-Control','private, no-cache')
     return response
 
 # Routers use the complete /api prefix, including the retained system services.

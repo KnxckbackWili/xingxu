@@ -27,7 +27,7 @@ WORKDIR /app
 # 固定 Debian 发行版与 PostgreSQL 主版本，更新镜像时继续兼容现有 PGDATA。
 # A1：容器内 PostgreSQL（USE_POSTGRES=1 时由 supervisord 托管）。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-17 \
+    && apt-get install -y --no-install-recommends postgresql-17 libarchive-tools \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.lock.txt ./requirements.txt

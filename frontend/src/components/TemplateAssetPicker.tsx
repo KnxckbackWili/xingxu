@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Empty, Input, Modal, Radio, Spin } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
-import { api, download } from "../api/client";
+import { api, download, filePreviewHref } from "../api/client";
 import type { Row } from "../api/types";
 
 /** Select actual files from this template's library; uploads do not create submission requirements. */
@@ -67,8 +67,9 @@ export function TemplateAssetPicker({ templateId, title, selectedIds, multiple =
       {loading ? <Spin /> : <div className="asset-library-list">
         {!visible.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={assets.length ? "没有匹配的文件" : "资料库还没有文件"} />}
         {visible.map((asset) => <div className="asset-library-row" key={asset.id}>
-          {multiple ? <Checkbox checked={selected.includes(asset.id)} onChange={(e) => toggle(asset.id, e.target.checked)}>{asset.filename}</Checkbox>
-            : <Radio checked={selected.includes(asset.id)} onChange={() => toggle(asset.id, true)}>{asset.filename}</Radio>}
+          {multiple ? <Checkbox aria-label={asset.filename} checked={selected.includes(asset.id)} onChange={(e) => toggle(asset.id, e.target.checked)} />
+            : <Radio aria-label={asset.filename} checked={selected.includes(asset.id)} onChange={() => toggle(asset.id, true)} />}
+          <a className="asset-library-name" href={filePreviewHref("template-assets", asset.id)} target="_blank" rel="noopener">{asset.filename}</a>
           <Button type="link" onClick={() => download(`/template-assets/${asset.id}`)}>下载</Button>
         </div>)}
       </div>}
