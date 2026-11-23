@@ -55,8 +55,10 @@ export function IssuesOverview({ projects, onClose }: {
   if (party !== null) query.set("party", party);
   return <Drawer title="问题一览" open onClose={onClose} width={600} className="open-issue-overview">
     <div className="open-issue-filters">
-      <IssuePartyFilter rows={allIssues} value={party} onChange={setParty} />
-      <Checkbox checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}>只看未关闭</Checkbox>
+      <div className="toolbar-filters" role="group" aria-label="筛选条件">
+        <Checkbox checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}>只看未关闭</Checkbox>
+        <IssuePartyFilter rows={allIssues} value={party} onChange={setParty} />
+      </div>
       <span role="status">{visible.length} 个项目 · {visible.reduce((sum, group) => sum + group.issues.length, 0)} 条问题</span>
     </div>
     {visible.map(({project, issues}) => <section key={project.id} aria-label={project.name}>

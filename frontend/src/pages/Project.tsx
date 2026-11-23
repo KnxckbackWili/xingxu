@@ -526,7 +526,7 @@ export default function ProjectPage({ user }: { user: User }) {
         {kind === "issues" && (
           <>
             <Toolbar only={only} setOnly={setOnly} onlyLabel="只看未关闭" exportPath={`${base}/export.xlsx?kind=issues`}
-              extra={<IssuePartyFilter rows={scopedIssues} value={partyFilter} onChange={party => setParams(current => {
+              filters={<IssuePartyFilter rows={scopedIssues} value={partyFilter} onChange={party => setParams(current => {
                 const next = new URLSearchParams(current);
                 if (party === null) next.delete("party"); else next.set("party", party);
                 return next;

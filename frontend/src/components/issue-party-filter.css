@@ -8,6 +8,7 @@
   white-space: nowrap;
 }
 .issue-party-filter select {
+  min-width: 0;
   max-width: 12em;
   min-height: 34px;
   padding-inline: 6px;
@@ -19,7 +20,8 @@
 }
 .issue-party-filter select:focus-visible { outline: 2px solid var(--agv-primary); }
 .open-issue-filters, .open-issue-overview h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
-.open-issue-filters { justify-content: space-between; }
+.open-issue-filters > [role="status"] { margin-inline-start: auto; }
+.open-issue-filters .ant-checkbox-wrapper { flex: none; white-space: nowrap; }
 .open-issue-filters > span, .open-issue-overview h3 small { color: var(--agv-text-secondary); font-size: 13px; font-weight: 400; }
 .open-issue-overview section { margin-top: 18px; }
 .open-issue-overview h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
@@ -36,6 +38,8 @@
 .open-issue-overview li small { color: var(--agv-text-secondary); max-width: 9em; }
 @media (max-width: 700px) {
   .issue-party-filter select { min-height: 44px; }
+  .open-issue-filters .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
+  .open-issue-filters > [role="status"] { margin-inline-start: 0; }
   .open-issue-overview .ant-drawer-body { padding: 14px; }
   .open-issue-overview h3 a { display: inline-flex; align-items: center; min-height: 44px; }
 }

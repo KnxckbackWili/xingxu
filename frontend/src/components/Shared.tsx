@@ -132,7 +132,7 @@ export function Toolbar({
   exportPath,
   importPath,
   onRefresh,
-  extra,
+  filters,
 }: {
   only: boolean;
   onlyLabel?: string;
@@ -140,27 +140,29 @@ export function Toolbar({
   exportPath: string;
   importPath?: string;
   onRefresh: () => void;
-  extra?: ReactNode;
+  filters?: ReactNode;
 }) {
   return (
     <div className="tab-toolbar">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={only}
-        className="filter-switch"
-        onClick={() => setOnly(!only)}
-      >
-        <span
-          aria-hidden="true"
-          className={`filter-switch-visual ${only ? "checked" : ""}`}
+      <div className="toolbar-filters" role="group" aria-label="筛选条件">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={only}
+          className="filter-switch"
+          onClick={() => setOnly(!only)}
         >
-          <i />
-        </span>
-        <span>{onlyLabel}</span>
-      </button>
+          <span
+            aria-hidden="true"
+            className={`filter-switch-visual ${only ? "checked" : ""}`}
+          >
+            <i />
+          </span>
+          <span>{onlyLabel}</span>
+        </button>
+        {filters}
+      </div>
       <div className="toolbar-actions">
-        {extra}
         {importPath && <ImportExcel path={importPath} onDone={onRefresh} />}
         <Button
           icon={<DownloadOutlined />}

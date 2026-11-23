@@ -693,6 +693,13 @@ h3 {
   font-size: 12px;
   white-space: nowrap;
 }
+.toolbar-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
 .toolbar-actions {
   display: flex;
   flex-wrap: wrap;
