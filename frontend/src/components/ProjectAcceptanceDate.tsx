@@ -10,7 +10,7 @@ type CalendarDate = string | null;
 
 const dayMs = 24 * 60 * 60 * 1000;
 const shanghaiOffsetMs = 8 * 60 * 60 * 1000;
-const acceptedStatuses = new Set(["验收", "验收盖章", "售后"]);
+const postAcceptanceStatuses = new Set(["验收盖章", "售后"]);
 
 function shanghaiDay(now: number) {
   return Math.floor((now + shanghaiOffsetMs) / dayMs);
@@ -18,7 +18,7 @@ function shanghaiDay(now: number) {
 
 function useAcceptanceReminder(project: Project) {
   const due = project.expected_acceptance_date;
-  const tracking = Boolean(due && !project.is_closed && !acceptedStatuses.has(project.status_label?.trim() ?? ""));
+  const tracking = Boolean(due && !project.is_closed && !postAcceptanceStatuses.has(project.status_label?.trim() ?? ""));
   const [today, setToday] = useState(() => shanghaiDay(Date.now()));
 
   useEffect(() => {

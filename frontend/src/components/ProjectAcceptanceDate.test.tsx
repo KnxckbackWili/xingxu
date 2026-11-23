@@ -72,7 +72,20 @@ it("跨上海午夜进入提醒区间，后台跨日回来重新核对", () => {
   expect(patch).not.toHaveBeenCalled();
 });
 
-it("已验收、已结束和未填日期不提醒，暂停项目仍提示验收节点", () => {
+it("验收阶段补录预计日期后，立即显示两周内的倒计时", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-23T02:00:00Z"));
+  const active = {...project, status_label: "验收"};
+  const onSaved = vi.fn();
+  const view = render(<ProjectAcceptanceDate project={active} onSaved={onSaved} />);
+  expect(screen.getByRole("button")).not.toHaveAttribute("data-reminder");
+  view.rerender(<ProjectAcceptanceDate project={{...active, expected_acceptance_date: "2026-11-29"}} onSaved={onSaved} />);
+  const date = screen.getByRole("button");
+  expect(date).toHaveAttribute("data-reminder", "true");
+  expect(date).toHaveAccessibleDescription("还有 6 天");
+});
+
+it("已盖章、售后、已结束和未填日期不提醒，暂停项目仍提示验收节点", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2027-01-02T03:00:00Z"));
   const current = {...project, expected_acceptance_date: "2027-01-01"};
@@ -80,7 +93,7 @@ it("已验收、已结束和未填日期不提醒，暂停项目仍提示验收�
   const view = render(dateCell({...current, status_label: "暂停"}));
   const date = screen.getByRole("button");
   expect(date).toHaveAccessibleDescription("已超期 1 天");
-  for (const status_label of ["验收", "验收盖章", "售后"]) {
+  for (const status_label of ["验收盖章", "售后"]) {
     view.rerender(dateCell({...current, status_label}));
     expect(date).not.toHaveAttribute("data-reminder");
   }
