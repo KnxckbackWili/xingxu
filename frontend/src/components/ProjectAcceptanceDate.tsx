@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, Input, Modal } from "antd";
 import { CalendarOutlined } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
@@ -7,6 +7,49 @@ import "./project-acceptance-date.css";
 
 type Props = { project: Project; onSaved: (project: Project) => void };
 type CalendarDate = string | null;
+
+const dayMs = 24 * 60 * 60 * 1000;
+const shanghaiOffsetMs = 8 * 60 * 60 * 1000;
+const acceptedStatuses = new Set(["验收", "验收盖章", "售后"]);
+
+function shanghaiDay(now: number) {
+  return Math.floor((now + shanghaiOffsetMs) / dayMs);
+}
+
+function useAcceptanceReminder(project: Project) {
+  const due = project.expected_acceptance_date;
+  const tracking = Boolean(due && !project.is_closed && !acceptedStatuses.has(project.status_label?.trim() ?? ""));
+  const [today, setToday] = useState(() => shanghaiDay(Date.now()));
+
+  useEffect(() => {
+    if (!tracking) return;
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const day = shanghaiDay(now);
+      setToday(day);
+      const nextMidnight = (day + 1) * dayMs - shanghaiOffsetMs;
+      timer = window.setTimeout(refresh, nextMidnight - now);
+    };
+    const onVisible = () => { if (!document.hidden) refresh(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [tracking]);
+
+  if (!tracking || !due) return "";
+  // An ISO calendar date at UTC midnight gives its day number, independent of the viewer's timezone.
+  const daysLeft = Date.parse(due + "T00:00:00Z") / dayMs - today;
+  if (!Number.isFinite(daysLeft) || daysLeft > 14) return "";
+  if (daysLeft === 0) return "今天验收";
+  return daysLeft > 0 ? `还有 ${daysLeft} 天` : `已超期 ${-daysLeft} 天`;
+}
 
 function DateEditor({project, onSaved, onClose}: Props & {onClose: () => void}) {
   const id = useId();
@@ -63,11 +106,15 @@ function DateEditor({project, onSaved, onClose}: Props & {onClose: () => void}) 
 export function ProjectAcceptanceDate({project, onSaved}: Props) {
   const [open, setOpen] = useState(false);
   const date = project.expected_acceptance_date;
+  const reminder = useAcceptanceReminder(project);
+  const reminderId = useId();
   return <div className="project-acceptance-date">
     <span className="project-acceptance-date-label">预计验收时间</span>
     <button type="button" className="project-acceptance-date-button" data-empty={!date}
+      data-reminder={reminder ? true : undefined} aria-describedby={reminder ? reminderId : undefined}
       aria-label={`${project.name}的预计验收时间，${date || "未填写"}`} onClick={() => setOpen(true)}>
-      {date ? <time dateTime={date}>{date}</time> : "未填写"}<CalendarOutlined aria-hidden />
+      <span className="acceptance-date-value">{date ? <time dateTime={date}>{date}</time> : "未填写"}<CalendarOutlined aria-hidden /></span>
+      {reminder && <small id={reminderId}>{reminder}</small>}
     </button>
     {open && <DateEditor project={project} onSaved={onSaved} onClose={() => setOpen(false)} />}
   </div>;

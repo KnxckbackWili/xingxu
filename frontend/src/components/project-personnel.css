@@ -34,17 +34,45 @@
 .project-personnel-button > .anticon { flex: none; font-size: 11px; }
 .project-personnel-editor, .project-personnel-field { display: grid; gap: 10px; min-width: 0; }
 .project-personnel-editor { margin-block: 14px 6px; }
-.project-personnel-field select {
+.personnel-picker {
+  overflow: hidden;
+  border: 1px solid var(--agv-border);
+  border-radius: var(--agv-radius);
+}
+.personnel-picker-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   width: 100%;
   min-height: 36px;
   padding-inline: 10px;
-  border: 1px solid var(--agv-border);
-  border-radius: var(--agv-radius);
+  border: 0;
   background: var(--agv-bg-container);
   color: var(--agv-text);
   font: inherit;
+  cursor: pointer;
 }
-.project-personnel-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.personnel-picker-toggle[aria-expanded="true"] .anticon { transform: rotate(180deg); }
+.personnel-picker-toggle[aria-expanded="true"] { border-bottom: 1px solid var(--agv-border-soft); }
+.personnel-choices:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.4em), 1fr));
+  gap: 2px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 5px;
+}
+.personnel-choices label {
+  display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 32px;
+  padding: 3px 6px; overflow-wrap: anywhere; border-radius: 6px; cursor: pointer;
+}
+.personnel-choices label:has(:checked) { background: var(--agv-primary-soft); color: var(--agv-text); }
+.personnel-choices input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--agv-primary); }
+.personnel-picker:focus-within { border-color: var(--agv-primary); }
+.project-personnel-list {
+  display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto;
+  margin: 0; padding: 0; list-style: none;
+}
 .project-personnel-list li {
   display: inline-flex;
   align-items: center;
@@ -67,7 +95,8 @@
   cursor: pointer;
 }
 .project-personnel-list button:hover { color: var(--agv-danger); }
-.project-personnel-add { display: flex; gap: 8px; }
+.project-personnel-add { display: flex; align-items: flex-start; gap: 8px; }
+.project-personnel-add textarea { min-width: 0; }
 .project-personnel-field small { color: var(--agv-danger); }
 .project-personnel-button:focus-visible, .project-personnel-field :is(button, select):focus-visible {
   outline: 2px solid var(--agv-primary);
@@ -75,6 +104,6 @@
 }
 @media (max-width: 767px) {
   .project-personnel-button { align-items: center; min-height: 44px; }
-  .project-personnel-field select, .project-personnel-add > * { min-height: 44px; }
+  .personnel-picker-toggle, .personnel-choices label, .project-personnel-add > * { min-height: 44px; }
   .project-personnel-list button { width: 44px; height: 44px; }
 }

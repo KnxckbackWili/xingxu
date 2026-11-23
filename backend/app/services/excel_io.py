@@ -24,7 +24,7 @@ SCHEMAS = {
     "vehicles": [("vehicle_no", "车辆编号"), ("fleet_no", "车号"), ("model", "型号"), ("config_no", "配置号"), ("commissioning_note", "调车时间记录"), ("note", "备注")],
     "vehicle-records": [("vehicle_no", "车辆编号"), ("category", "分类"), ("content", "变更内容"), ("recorded_by_name", "记录人"), ("recorded_on", "记录时间")],
     "work": [("stage", "阶段"), ("name", "工作项"), ("done", "已完成"), ("note", "备注")],
-    "issues": [("description", "问题描述"), ("vehicle_no", "车辆编号"), ("is_closed", "已关闭"), ("resolution", "处理结果")],
+    "issues": [("description", "问题描述"), ("vehicle_no", "车辆编号"), ("is_closed", "已关闭"), ("resolution", "处理结果"), ("responsible_party", "责任方")],
     "documents": [("name", "资料名称"), ("note", "备注"), ("filenames", "已上传文件")],
     "items": [("name", "名称"), ("spec", "规格"), ("quantity", "数量"), ("unit", "单位"), ("arrived", "已到"), ("note", "备注")],
 }

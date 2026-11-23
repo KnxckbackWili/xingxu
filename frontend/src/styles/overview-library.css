@@ -48,7 +48,7 @@
 
 .overview-line {
   display: grid;
-  grid-template-columns: minmax(120px, 2.15fr) minmax(70px, .95fr) minmax(85px, 1.2fr) minmax(80px, 1.05fr) minmax(90px, 1fr) minmax(236px, 3.2fr) 52px;
+  grid-template-columns: minmax(104px, 2fr) minmax(62px, .85fr) minmax(74px, 1.15fr) minmax(76px, 1.15fr) minmax(70px, .95fr) minmax(90px, 1fr) minmax(205px, 2.65fr) 46px;
   align-items: center;
   gap: 4px 10px;
   padding: 9px 18px;
@@ -65,7 +65,14 @@
   border-top: 1px solid var(--agv-border-soft);
 }
 
-.overview-project-heading, .overview-facts { display: contents; }
+.overview-project-heading, .overview-facts, .overview-project-team { display: contents; }
+.overview-project-team .project-visas { min-width: 0; }
+.overview-project-team .project-visas.is-empty {
+  border-color: transparent;
+  padding-inline: 2px;
+}
+.overview-project-team .is-empty .visa-empty { color: var(--agv-text-secondary); }
+.overview-project-team .is-empty:hover .visa-empty { color: var(--agv-link); }
 .overview-status-button {
   display: inline-flex;
   align-items: center;
@@ -101,6 +108,10 @@
 .overview-closed-heading .overview-status-button { flex: none; max-width: 10em; }
 .overview-closed-heading .project-personnel-button { min-width: 0; }
 @media (min-width: 1101px) {
+  .overview-project-heading .visa-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .overview-project-team .project-visas { gap: 2px 5px; font-size: 12px; }
   .overview-project-heading :is(.project-personnel-label, .project-amount-label, .project-acceptance-date-label) { display: none; }
   .overview-closed-heading .overview-closed-title { flex-basis: min(180px, 100%); }
   .overview-closed-heading .project-personnel-button { max-width: 40%; }
@@ -449,6 +460,12 @@
     gap: 2px 8px;
   }
   .overview-facts .project-personnel-label { display: none; }
+  .overview-project-team:has(.project-visas.is-empty) {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0;
+  }
+  .overview-project-team .project-visas:not(.is-empty) { grid-column: 1/-1; }
+  .overview-project-team .is-empty { font-size: 12px; }
+  .overview-project-team .is-empty .visa-empty .anticon { display: none; }
   .overview-facts :is(.project-amount, .project-acceptance-date) { position: relative; }
   .overview-facts :is(.project-amount-label, .project-acceptance-date-label) {
     position: absolute; top: 1px; inset-inline-start: 0; pointer-events: none;

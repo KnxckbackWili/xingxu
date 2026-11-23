@@ -24,7 +24,7 @@ FIELDS = {
     'vehicle-records': {'vehicle_id': '车辆', 'category': '分类', 'content': '变更内容',
                         'recorded_by_name': '记录人', 'recorded_on': '记录时间'},
     'work': {'stage': '分类', 'chapter': '分类', 'name': '事务', 'note': '备注', 'done': '已做', 'sort_order': '顺序'},
-    'issues': {'vehicle_id': '车辆', 'description': '问题描述', 'resolution': '处理结果', 'is_closed': '已关'},
+    'issues': {'vehicle_id': '车辆', 'description': '问题描述', 'responsible_party': '责任方', 'resolution': '处理结果', 'is_closed': '已关'},
     'documents': {'name': '资料', 'note': '备注', 'code': '资料编号', 'template_no': '模板编号', 'required': '必交', 'sort_order': '顺序'},
     'items': {'name': '名称', 'spec': '规格', 'quantity': '数量', 'unit': '单位', 'arrived': '已到',
               'item_code': '物品编号', 'category': '物品分类', 'ownership': '归属', 'serial_no': '序列号',
@@ -208,6 +208,8 @@ def validate_values(kind, values, *, create=False):
                 raise HTTPException(422, f'{FIELDS[kind][key]}不能超过 {limit} 字')
             if key in REQUIRED.get(kind, set()) and not value:
                 raise HTTPException(422, '必填栏目不能为空')
+        if key == 'responsible_party' and value not in ('', '客户', '我方'):
+            raise HTTPException(422, '责任方可选择客户或我方，也可留空')
         if key == 'category' and kind == 'items' and value not in {'equipment', 'tool', 'spare_part', 'material', 'consumable', 'document', 'other'}:
             raise HTTPException(422, '物品分类不正确')
         if key == 'ownership' and kind == 'items' and value not in {'company', 'client', 'third_party'}:

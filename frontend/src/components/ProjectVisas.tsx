@@ -173,11 +173,11 @@ export function ProjectVisaEditor({project, onSaved, onClose}: Props & {onClose:
   </>;
 }
 
-export function ProjectVisas({project, compact, onSaved}: Props) {
+export function ProjectVisas({project, compact, onSaved, showEmpty = false}: Props & {showEmpty?: boolean}) {
   const [open, setOpen] = useState(false);
   const records = project.visa_records ?? [];
   const today = useVisaToday(records);
-  if (compact && !records.length && !open) return null;
+  if (compact && !records.length && !showEmpty && !open) return null;
   const destinations = [...new Set(records.map(row => row.destination))];
   const placeLabel = destinations.slice(0, 2).join("、") + (destinations.length > 2 ? `等 ${destinations.length} 地` : "");
   const counts = new Map<DisplayStatus, number>();
@@ -187,9 +187,10 @@ export function ProjectVisas({project, compact, onSaved}: Props) {
   }
   const statuses = displayOrder.filter(status => counts.has(status));
   return <>
-    <button type="button" className={`project-visas${compact ? " is-compact" : ""}`}
+    <button type="button" className={`project-visas${compact ? " is-compact" : ""}${records.length ? "" : " is-empty"}`}
+      aria-label={records.length ? undefined : `${project.name}的签证情况，登记签证`}
       onClick={() => setOpen(true)}>
-      <span className="visa-label"><GlobalOutlined aria-hidden />签证情况</span>
+      {(!compact || records.length > 0) && <span className="visa-label"><GlobalOutlined aria-hidden />签证情况</span>}
       {!records.length ? <span className="visa-empty"><PlusOutlined aria-hidden />登记签证</span> : <>
         <span className="visa-destination">{placeLabel}{records.length === 1 && ` · ${records[0].person}`}</span>
         {statuses.map(status => <StatusBadge key={status} status={status} count={records.length > 1 ? counts.get(status) : undefined} />)}

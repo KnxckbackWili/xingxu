@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Alert, Button, Input, Modal } from "antd";
-import { CloseOutlined, EditOutlined, PlusOutlined, TeamOutlined } from "@ant-design/icons";
+import { CloseOutlined, DownOutlined, EditOutlined, PlusOutlined, TeamOutlined } from "@ant-design/icons";
 import { ApiError, patch } from "../api/client";
 import type { Project } from "../api/types";
 import { PersonBadge, usualPersonnelNames } from "./Person";
@@ -8,10 +8,13 @@ import "./project-personnel.css";
 
 export type PersonnelDraft = { selected: string[]; typed: string };
 
+function typedNames(text: string): string[] {
+  return text.split(/[、，,；;\r\n\t]+/).map(name => name.trim()).filter(Boolean);
+}
+
 export function personnelNames(draft?: PersonnelDraft): string[] {
   if (!draft) return [];
-  const names = [...draft.selected, draft.typed].map(name => name.trim()).filter(Boolean);
-  return [...new Set(names)];
+  return [...new Set([...draft.selected, ...typedNames(draft.typed)])];
 }
 
 export function personnelError(draft?: PersonnelDraft): string {
@@ -24,43 +27,56 @@ type FieldProps = {
   onChange?: (value: PersonnelDraft) => void;
   suggestions?: string[];
   disabled?: boolean;
+  initiallyExpanded?: boolean;
 };
 
-export function ProjectPersonnelField({ id, value = {selected: [], typed: ""}, onChange, suggestions = [], disabled }: FieldProps) {
-  const errorId = useId();
+export function ProjectPersonnelField({ id, value = {selected: [], typed: ""}, onChange, suggestions = [], disabled, initiallyExpanded = false }: FieldProps) {
+  const errorId = useId(), choicesId = useId();
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const { selected, typed } = value;
   const names = [...new Set([...usualPersonnelNames, ...suggestions, ...selected])];
   const error = personnelError(value);
   const addTyped = () => {
-    if (typed.trim() && !error) onChange?.({selected: personnelNames(value), typed: ""});
+    if (typedNames(typed).length && !error) onChange?.({selected: personnelNames(value), typed: ""});
+  };
+  const remove = (name: string) => {
+    const pending = typedNames(typed);
+    onChange?.({selected: selected.filter(person => person !== name),
+      typed: pending.includes(name) ? pending.filter(person => person !== name).join("、") : typed});
   };
   return <div className="project-personnel-field">
     {selected.length > 0 && <ul aria-label="已选人员" className="project-personnel-list">
       {selected.map(name => <li key={name}>
         <PersonBadge name={name} />
         <button type="button" aria-label={`移除${name}`} disabled={disabled}
-          onClick={() => onChange?.({selected: selected.filter(person => person !== name), typed: typed.trim() === name ? "" : typed})}>
+          onClick={() => remove(name)}>
           <CloseOutlined aria-hidden />
         </button>
       </li>)}
     </ul>}
-    <select id={id} aria-label="下拉选择人员" value="" disabled={disabled} onChange={e => {
-      const name = e.target.value;
-      if (name && !selected.includes(name)) onChange?.({selected: [...selected, name], typed});
-    }}>
-      <option value="" disabled>下拉选择人员</option>
-      {names.map(name => <option key={name} value={name} disabled={selected.includes(name)}>{name}</option>)}
-    </select>
+    <div className="personnel-picker">
+      <button id={id} type="button" className="personnel-picker-toggle" aria-label="选择人员（可多选）" aria-expanded={expanded} aria-controls={choicesId}
+        disabled={disabled} onClick={() => setExpanded(!expanded)}>
+        选择人员（可多选）<DownOutlined aria-hidden />
+      </button>
+      <div id={choicesId} role="group" aria-label="可选项目人员" className="personnel-choices" hidden={!expanded}>
+        {names.map(name => <label key={name}>
+          <input type="checkbox" checked={selected.includes(name)} disabled={disabled} onChange={e =>
+            e.target.checked ? onChange?.({selected: [...selected, name], typed}) : remove(name)} />
+          <span>{name}</span>
+        </label>)}
+      </div>
+    </div>
     <div className="project-personnel-add">
-      <Input value={typed} disabled={disabled} placeholder="输入其他姓名" aria-label="手动添加姓名"
+      <Input.TextArea value={typed} autoSize={{minRows: 1, maxRows: 3}} disabled={disabled} placeholder="输入姓名，多人用顿号、逗号或换行隔开" aria-label="手动添加姓名"
         status={error ? "error" : undefined} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
         onChange={e => onChange?.({selected, typed: e.target.value})}
         onPressEnter={e => {
-          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          if (e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           e.preventDefault();
           addTyped();
         }} />
-      <Button aria-label="添加姓名" disabled={disabled || !typed.trim() || Boolean(error)} onClick={addTyped}>添加</Button>
+      <Button aria-label="添加姓名" disabled={disabled || !typedNames(typed).length || Boolean(error)} onClick={addTyped}>添加</Button>
     </div>
     {error && <small id={errorId} role="alert">{error}</small>}
   </div>;
@@ -107,7 +123,7 @@ function PersonnelEditor({project, suggestions = [], onSaved, onClose}: Personne
     okText={conflict ? "保存我的名单" : "保存人员"} okButtonProps={{disabled: invalid || unchanged}}
     onOk={() => void save()} confirmLoading={saving}>
     <div className="project-personnel-editor">
-      <ProjectPersonnelField value={draft} onChange={setDraft} suggestions={[...suggestions, ...original]} disabled={saving} />
+      <ProjectPersonnelField value={draft} onChange={setDraft} suggestions={[...suggestions, ...original]} disabled={saving} initiallyExpanded />
       {error && <Alert type="error" message={error} />}
       {conflict && <Alert type="warning" message={`${conflict.changedBy}刚更新了项目人员`}
         description={`最新名单：${conflict.current.join("、") || "未设置"}`}

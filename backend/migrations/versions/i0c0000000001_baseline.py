@@ -285,6 +285,7 @@ def upgrade() -> None:
     sa.Column('project_id', sa.String(length=36), nullable=False),
     sa.Column('vehicle_id', sa.String(length=36), nullable=True),
     sa.Column('description', sa.Text(), nullable=False),
+    sa.Column('responsible_party', sa.String(length=4), server_default='', nullable=False),
     sa.Column('resolution', sa.Text(), nullable=False),
     sa.Column('is_closed', sa.Boolean(), nullable=False),
     sa.Column('closed_by', sa.String(length=36), nullable=True),

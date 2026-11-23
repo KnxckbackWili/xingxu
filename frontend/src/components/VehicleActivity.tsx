@@ -46,6 +46,7 @@ function IssueList({issues, closing}: {issues: Row[]; closing: VehicleIssueClosi
     <li key={issue.id}>
       <span className={`vehicle-entry-tag ${issue.is_closed ? "closed" : "pending"}`}>{issue.is_closed ? "已关闭" : "待处理"}</span>
       <div className="vehicle-entry-content"><span>{issue.description}</span>
+        {issue.responsible_party && <small>责任方 · {issue.responsible_party}</small>}
         {issue.resolution?.trim() && <small>处理结果 · {issue.resolution}</small>}
       </div>
       {!issue.is_closed && <button type="button" className="vehicle-close-issue" aria-label="关闭问题"

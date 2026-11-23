@@ -111,6 +111,7 @@ export default function History() {
   const display = (v: any, field: string, other: any) => {
     if (field === "amount_fen") return v == null ? "未填写" : "¥" + formatYuan(v);
     if (field === "personnel" && Array.isArray(v)) return v.join("、") || "未设置";
+    if (field === "responsible_party") return v || "未指定";
     if (field === "visa_records" && Array.isArray(v)) {
       const changed = v.filter(record => !Array.isArray(other) || !other.some(same =>
         same.person === record.person && same.destination === record.destination &&

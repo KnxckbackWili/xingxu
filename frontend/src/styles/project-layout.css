@@ -7,6 +7,17 @@
 }
 .project-surface .tab-toolbar .filter-switch { align-self: center; width: auto; }
 .project-surface .tab-toolbar .toolbar-actions { margin-inline-start: auto; }
+.issue-quick-selects { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.issue-quick-selects > .ant-select { min-width: 138px; }
+.issue-party-field, .issue-mobile-party { display: inline-flex; align-items: center; gap: 6px; color: var(--agv-text-secondary); font-size: 12px; }
+.issue-party-field select {
+  padding: 3px 5px; min-height: 32px; border: 1px solid var(--agv-border); border-radius: var(--agv-radius);
+  color: var(--agv-text); background: var(--agv-bg-container); font: inherit;
+}
+.vehicle-issue-entry-actions .issue-party-field { margin-inline-end: auto; }
+.issue-party-field select:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 1px; }
+.issue-mobile-party { grid-column: 1/-1; }
+.issue-mobile-party .edit-cell { min-width: 68px; }
 .issue-mobile-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -32,6 +43,7 @@
   }
   .project-surface .tab-toolbar { padding: 6px 10px; }
   .project-surface .tab-toolbar .filter-switch { min-height: 44px; }
+  .issue-party-field select { min-height: 44px; }
   .project-surface .issue-quick { gap: 5px; padding: 4px 10px 10px; }
   .project-surface .issue-quick .add-row { min-height: 44px; }
   .project-surface .mobile-record:has(.issue-mobile-overview) { padding: 8px 12px 4px; }

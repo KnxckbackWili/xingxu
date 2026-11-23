@@ -205,7 +205,10 @@ type OverviewFieldsProps = OverviewRowProps & { personnelSuggestions: string[]; 
 function OverviewFields({ project, onSaved, personnelSuggestions, onEditStatus }: OverviewFieldsProps) {
   return <div className="overview-facts">
     <ProjectStatusButton project={project} onEdit={onEditStatus} />
-    <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
+    <div className="overview-project-team">
+      <ProjectPersonnel project={project} onSaved={onSaved} suggestions={personnelSuggestions} />
+      <ProjectVisas project={project} onSaved={onSaved} compact showEmpty />
+    </div>
     <ProjectAmount project={project} onSaved={onSaved} />
     <ProjectAcceptanceDate project={project} onSaved={onSaved} />
   </div>;
@@ -245,7 +248,6 @@ function ProjectContext({ project, onSaved }: OverviewRowProps) {
   const totalWork = project.totals?.work || 0;
   const totalVehicles = project.totals?.vehicles || 0;
   return <div className="overview-context">
-    <ProjectVisas project={project} onSaved={onSaved} compact />
     <OverviewNote project={project} onSaved={onSaved} />
     {!project.is_closed && visit && visit.status !== "departed" && visit.required_pending > 0 && <span>
       {visit.status === "preparing_departure" ? "撤场" : "进场"}必做待确认 <b>{visit.required_pending}</b> 项
@@ -314,6 +316,7 @@ function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }
                 <li key={detail.id}>
                   <Link to={pendingUrl(project.id, kind)}>
                     {detail.label}
+                    {kind === "issues" && detail.responsible_party && ` · 责任方：${detail.responsible_party}`}
                     {"missing" in detail && Array.isArray(detail.missing) && detail.missing.length > 0
                       ? ` · ${detail.missing.join("、")}` : ""}
                   </Link>
@@ -431,6 +434,7 @@ export default function Home() {
               <span>项目</span>
               <span>项目状态</span>
               <span>项目人员</span>
+              <span>签证情况</span>
               <span>项目金额</span>
               <span>预计验收时间</span>
               <div className="overview-metrics">{kinds.map(kind => <span key={kind}>{gapText[kind].mobileLabel}</span>)}</div>

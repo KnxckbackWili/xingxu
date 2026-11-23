@@ -32,6 +32,23 @@ def patch(client, pid, kind, rid, field, old, new):
     return client.patch(f'/api/projects/{pid}/{kind}/{rid}', json={field: {'from': old, 'to': new}})
 
 
+def test_issue_responsibility_is_optional_editable_and_audited(client, employee_client):
+    pid = project(client, vehicle_count=1)
+    car = snapshot(client, pid)['vehicles'][0]['id']
+    issue = create(client, pid, 'issues', vehicle_id=car, description='扫码失败')
+    assert issue['responsible_party'] == ''
+    rid = issue['id']
+    assert patch(employee_client, pid, 'issues', rid, 'responsible_party', '', '客户').status_code == 200
+    assert patch(client, pid, 'issues', rid, 'responsible_party', '', '我方').status_code == 409
+    assert patch(client, pid, 'issues', rid, 'responsible_party', '客户', '厂商').status_code == 422
+    assert patch(client, pid, 'issues', rid, 'is_closed', False, True).json()['responsible_party'] == '客户'
+    assert snapshot(client, pid)['issues'][0]['responsible_party'] == '客户'
+    assert patch(client, pid, 'issues', rid, 'responsible_party', '客户', '').status_code == 200
+    assert create(client, pid, 'issues', description='地面清理', responsible_party='我方')['responsible_party'] == '我方'
+    history = client.get('/api/history', params={'project_id': pid}).json()
+    changes = [(h['old_value'], h['new_value']) for h in history if h['field'] == 'responsible_party']
+    assert changes == [('客户', ''), ('', '客户')]
+
 def test_project_status_shared_across_overview_and_snapshot(client, employee_client):
     label = '🚚' * 40
     pid = project(client, status_label='  ' + label + ' ')
@@ -371,12 +388,13 @@ def test_five_gap_rules(client):
     pid = project(client, vehicle_count=2)
     step = create(client, pid, 'steps', name='交付')
     work = create(client, pid, 'work', name='培训')
-    issue = create(client, pid, 'issues', description='待定位')
+    issue = create(client, pid, 'issues', description='待定位', responsible_party='客户')
     document = create(client, pid, 'documents', name='验收单')
     item = create(client, pid, 'items', name='工具箱')
     summary = next(p for p in client.get('/api/overview').json()['projects'] if p['id'] == pid)
     assert summary['gaps'] == {'vehicles': 2, 'work': 1, 'issues': 1, 'documents': 1, 'items': 1}
     assert summary['details']['vehicles'][0]['missing'] == ['交付']
+    assert summary['details']['issues'] == [{'id': issue['id'], 'label': '待定位', 'responsible_party': '客户'}]
     client.put(f"/api/projects/{pid}/steps/{step['id']}/all", json={'done': True})
     assert patch(client, pid, 'work', work['id'], 'done', False, True).status_code == 200
     assert patch(client, pid, 'issues', issue['id'], 'is_closed', False, True).status_code == 200

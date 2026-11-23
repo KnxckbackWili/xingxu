@@ -3,7 +3,21 @@ import { Button, Input } from "antd";
 import { uuid } from "../api/types";
 import { VehicleActivityList, type VehicleActivity, type VehicleIssueClosing } from "./VehicleActivity";
 
-type SaveIssue = (description: string, id: string) => Promise<void>;
+export const issuePartyOptions = [
+  {value: "", label: "未指定"}, {value: "客户", label: "客户"}, {value: "我方", label: "我方"},
+];
+
+export function IssuePartyField({value, onChange, disabled}: {
+  value: string; onChange: (value: string) => void; disabled?: boolean;
+}) {
+  return <label className="issue-party-field">责任方
+    <select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+      {issuePartyOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  </label>;
+}
+
+type SaveIssue = (description: string, id: string, party: string) => Promise<void>;
 
 export function VehicleIssueEntry({ vehicleNo, onSave, onFinish }: {
   vehicleNo: string;
@@ -11,6 +25,7 @@ export function VehicleIssueEntry({ vehicleNo, onSave, onFinish }: {
   onFinish?: () => void;
 }) {
   const [draft, setDraft] = useState("");
+  const [party, setParty] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
@@ -28,9 +43,10 @@ export function VehicleIssueEntry({ vehicleNo, onSave, onFinish }: {
     setError("");
     try {
       if (attempt.current?.description !== description) attempt.current = { id: uuid(), description };
-      await onSave(description, attempt.current.id);
+      await onSave(description, attempt.current.id, party);
       attempt.current = undefined;
       setDraft("");
+      setParty("");
       onFinish?.();
     } catch (failure) {
       setError((failure as Error).message);
@@ -45,6 +61,7 @@ export function VehicleIssueEntry({ vehicleNo, onSave, onFinish }: {
       value={draft} onChange={event => setDraft(event.target.value)} />
     {error && <span className="danger-text" role="alert">{error}</span>}
     <div className="vehicle-issue-entry-actions">
+      <IssuePartyField value={party} onChange={setParty} disabled={saving} />
       {onFinish && <Button size="small" disabled={saving} onClick={onFinish}>取消</Button>}
       <Button type="primary" size="small" htmlType="submit" disabled={!description} loading={saving}>保存问题</Button>
     </div>

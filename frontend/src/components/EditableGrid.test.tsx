@@ -136,6 +136,44 @@ describe("格子编辑", () => {
       expect(save).toHaveBeenLastCalledWith("同事的值", "我的值"),
     );
   });
+  const parties = ["未指定", "客户", "我方"].map((label, i) => ({value: i ? label : "", label}));
+  it("责任方点击即展开，Esc 放弃，键盘选中立即保存且失焦不重复提交", async () => {
+    let finish!: () => void;
+    const save = vi.fn().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<EditableCell value="" label="责任方" type="select" options={parties} saveOnSelect onSave={save} />);
+    const button = () => screen.getByRole("button", {name: "编辑责任方"});
+    await user.click(button());
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    const keys = (key: string, keyCode: number) => fireEvent.keyDown(screen.getByRole("combobox"), {key, keyCode, which: keyCode});
+    keys("Escape", 27);
+    expect(button()).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+    await user.click(button());
+    keys("ArrowDown", 40);
+    const combo = screen.getByRole("combobox");
+    const active = document.getElementById(combo.getAttribute("aria-activedescendant") || "")!;
+    expect(active).toHaveTextContent("客户");
+    keys("Enter", 13);
+    expect(save).toHaveBeenCalledExactlyOnceWith("", "客户");
+    fireEvent.blur(combo);
+    await act(async () => { finish(); });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+  it("即时选择失败可保留并重试，冲突重报仍保存本次选项", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("写入失败"))
+      .mockRejectedValueOnce(new ApiError(409, {current: "我方", changed_by: "同事"}))
+      .mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    render(<EditableCell value="" label="责任方" type="select" options={parties} saveOnSelect onSave={save} />);
+    await user.click(screen.getByRole("button", {name: "编辑责任方"}));
+    await user.click(screen.getByRole("option", {name: "客户"}));
+    expect(save).toHaveBeenCalledExactlyOnceWith("", "客户");
+    await user.click(await screen.findByRole("button", {name: "重试保存"}));
+    expect(await screen.findByText("你填写的是：客户")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", {name: "用我的"}));
+    await waitFor(() => expect(save.mock.calls).toEqual([["", "客户"], ["", "客户"], ["我方", "客户"]]));
+  });
   it("数字格子提交数值", async () => {
     const save = vi.fn().mockResolvedValue({});
     const user = userEvent.setup();

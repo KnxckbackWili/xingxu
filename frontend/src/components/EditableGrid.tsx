@@ -26,6 +26,7 @@ export function EditableCell({
   formatText,
   type = "text",
   options = [],
+  saveOnSelect = false,
 }: {
   value: any;
   onSave: (from: any, to: any) => Promise<any>;
@@ -34,6 +35,7 @@ export function EditableCell({
   formatText?: (text: string) => string;
   type?: Column["type"] | "textarea";
   options?: Column["options"];
+  saveOnSelect?: boolean;
 }) {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState(""),
@@ -57,9 +59,9 @@ export function EditableCell({
     setError("");
     canceled.current = false;
   };
-  const save = async (forceFrom?: any) => {
+  const save = async (forceFrom?: any, nextDraft = draft) => {
     if (busy.current || canceled.current || conflictOpen.current) return;
-    const to = type === "number" ? Number(draft) : draft;
+    const to = type === "number" ? Number(nextDraft) : nextDraft;
     const from = forceFrom === undefined ? original.current : forceFrom;
     if (to === from || (to === "" && from == null)) {
       setEditing(false);
@@ -95,7 +97,7 @@ export function EditableCell({
                 刚把「{label}」改成了：
               </p>
               <strong>{String(detail.current ?? "空")}</strong>
-              <p>你填写的是：{draft}</p>
+              <p>你填写的是：{nextDraft}</p>
             </>
           ),
           okText: "用我的",
@@ -103,7 +105,8 @@ export function EditableCell({
           onOk: () => {
             conflictOpen.current = false;
             busy.current = false;
-            return save(detail.current);
+            original.current = detail.current;
+            return save(detail.current, nextDraft);
           },
           onCancel: () => {
             canceled.current = true;
@@ -156,15 +159,22 @@ export function EditableCell({
             <Select
               aria-label={label}
               autoFocus
-              showSearch
+              defaultOpen={saveOnSelect}
+              virtual={saveOnSelect ? false : undefined}
+              showSearch={!saveOnSelect}
+              disabled={saveOnSelect && status === "saving"}
               optionFilterProp="label"
-              value={draft || undefined}
+              value={saveOnSelect ? draft : draft || undefined}
               options={options}
               onChange={(v) => setDraft(v)}
-              onBlur={() => void save()}
+              onSelect={saveOnSelect ? choice => void save(undefined, choice) : undefined}
+              onBlur={() => {
+                if (!saveOnSelect) void save();
+                else if (status === "idle" && !busy.current && !conflictOpen.current) setEditing(false);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void save();
-                if (e.key === "Escape") {
+                if (e.key === "Enter" && !saveOnSelect) void save();
+                if (e.key === "Escape" && !busy.current && !conflictOpen.current) {
                   canceled.current = true;
                   setEditing(false);
                 }

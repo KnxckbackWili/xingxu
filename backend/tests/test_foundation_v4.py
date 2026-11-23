@@ -167,6 +167,23 @@ def test_existing_v4_adds_visa_records_without_changing_projects(client):
     assert client.get(path).json()['project']['visa_records'] == entries
 
 
+def test_existing_v4_adds_issue_responsibility_without_changing_issues(client):
+    from uuid import uuid4
+    from app.db import init_db
+    pid = client.post('/api/projects', json={'name': '旧问题项目'}).json()['id']
+    path = '/api/projects/' + pid
+    rid = client.post(path + '/issues', json={'id': str(uuid4()), 'description': '历史记录'}).json()['id']
+    original = client.get(path).json()
+    with engine.begin() as conn:
+        conn.exec_driver_sql('ALTER TABLE issues DROP COLUMN responsible_party')
+    init_db()
+    assert client.get(path).json() == original
+    assert original['issues'][0]['responsible_party'] == ''
+    change = {'responsible_party': {'from': '', 'to': '客户'}}
+    assert client.patch(path + '/issues/' + rid, json=change).status_code == 200
+    init_db()
+    assert client.get(path).json()['issues'][0]['responsible_party'] == '客户'
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

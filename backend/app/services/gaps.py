@@ -24,7 +24,8 @@ def calculate_gaps(snapshot):
             details['work'].append({'id': row['id'], 'label': row['name'], 'stage': row['stage']})
     for row in snapshot['issues']:
         if not row['is_closed']:
-            details['issues'].append({'id': row['id'], 'label': row['description']})
+            details['issues'].append({'id': row['id'], 'label': row['description'],
+                                      'responsible_party': row.get('responsible_party', '')})
     submitted = {file['owner_id'] for file in snapshot['files'] if file['owner_kind'] == 'document'}
     for row in snapshot['documents']:
         if row.get('required', True) and row['id'] not in submitted:

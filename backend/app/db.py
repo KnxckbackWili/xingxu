@@ -305,6 +305,8 @@ def _init_db():
             connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN visa_records JSON NOT NULL DEFAULT '[]'")
         if 'expected_acceptance_date' not in project_columns:
             connection.exec_driver_sql('ALTER TABLE projects ADD COLUMN expected_acceptance_date VARCHAR(10)')
+        if 'responsible_party' not in {col['name'] for col in inspect(connection).get_columns('issues')}:
+            connection.exec_driver_sql("ALTER TABLE issues ADD COLUMN responsible_party VARCHAR(4) NOT NULL DEFAULT ''")
     from app.seed.seed_data import seed_all
     with SessionLocal() as db:
         for old in carried:

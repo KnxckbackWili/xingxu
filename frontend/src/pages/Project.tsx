@@ -68,7 +68,7 @@ import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { ProjectPersonnel } from "../components/ProjectPersonnel";
 import { ProjectVisaEditor, ProjectVisas } from "../components/ProjectVisas";
 import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
-import { VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
+import { IssuePartyField, issuePartyOptions, VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
 import "../styles/project-layout.css";
@@ -168,8 +168,8 @@ export default function ProjectPage({ user }: { user: User }) {
     await post(`${base}/${k}`, { id: newId || uuid(), ...values });
     await refresh(true);
   };
-  const addVehicleIssue = async (vehicleId: string, description: string, newId: string) => {
-    const created: Row = await post(`${base}/issues`, { id: newId, vehicle_id: vehicleId, description });
+  const addVehicleIssue = async (vehicleId: string, description: string, newId: string, party: string) => {
+    const created: Row = await post(`${base}/issues`, { id: newId, vehicle_id: vehicleId, description, responsible_party: party });
     setData(current => {
       if (current?.project.id !== id || current.issues.some(issue => issue.id === created.id)) return current;
       return { ...current, issues: [...current.issues, created] };
@@ -276,7 +276,7 @@ export default function ProjectPage({ user }: { user: User }) {
     },
     { key: "activity", title: "车辆问题",
       render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)} closing={issueClosing}
-        onSave={(description, newId) => addVehicleIssue(row.id, description, newId)} />,
+        onSave={(description, newId, party) => addVehicleIssue(row.id, description, newId, party)} />,
     },
     ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
     { key: "fleet_no", title: "车号" },
@@ -303,6 +303,9 @@ export default function ProjectPage({ user }: { user: User }) {
   const issueVehicles = kind === "issues" ? d.vehicles.map(v => ({
     value: v.id, label: v.fleet_no ? `${v.vehicle_no} · ${v.fleet_no}` : v.vehicle_no,
   })) : [];
+  const issueParty = (row: Row) => <EditableCell label="责任方" placeholder="未指定" type="select" saveOnSelect
+    options={issuePartyOptions} value={row.responsible_party ?? ""}
+    onSave={(from, to) => save("issues", row, "responsible_party", from, to)} />;
   const issueStatus = (row: Row) =>
     <button type="button" className={`status-button ${row.is_closed ? "complete" : "missing"}`}
       aria-label={`${row.is_closed ? "重新打开" : "关闭"}问题：${row.description}`}
@@ -324,6 +327,7 @@ export default function ProjectPage({ user }: { user: User }) {
             {project.customer && <span><AppstoreOutlined aria-hidden="true" />{project.customer}</span>}
             {project.contract_no && <span><FileTextOutlined aria-hidden="true" />合同号 {project.contract_no}</span>}
             <span><CarOutlined aria-hidden="true" />{d.vehicles.length} 台车辆</span>
+            <ProjectPersonnel project={project} onSaved={projectSaved} />
             <ProjectVisas project={project} onSaved={projectSaved} compact />
           </div>
           {project.note?.trim() && <div className="project-header-note">
@@ -522,7 +526,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </div>}
             {(!issueScope || scopedVehicle) && <IssueQuickEntry key={`${id}:${issueScope || ""}`} vehicles={issueVehicles}
               vehicleId={scopedVehicle ? scopedVehicle.id : undefined}
-              onAdd={(description, newId, vehicleId) => add("issues", { description, vehicle_id: vehicleId }, newId)} />}
+              onAdd={(description, newId, vehicleId, party) => add("issues", { description, vehicle_id: vehicleId, responsible_party: party }, newId)} />}
             <EditableGrid
               rows={d.issues.filter(r => (!only || !r.is_closed) &&
                 (!issueScope || (unlinked ? !r.vehicle_id : r.vehicle_id === issueScope)))}
@@ -530,10 +534,11 @@ export default function ProjectPage({ user }: { user: User }) {
                 render: row => <div className="issue-mobile-overview">
                   <EditableCell label="问题描述" value={row.description} onSave={(from, to) => save("issues", row, "description", from, to)} />
                   {issueStatus(row)}
+                  <div className="issue-mobile-party"><span>责任方</span>{issueParty(row)}</div>
                   {row.vehicle_id && <small><CarOutlined aria-hidden />{issueVehicles.find(v => v.value === row.vehicle_id)?.label || "已移除车辆"}</small>}
                 </div>,
                 detailsLabel: "处理结果与附件",
-                hiddenFields: ["description", "is_closed"],
+                hiddenFields: ["description", "is_closed", "responsible_party"],
               }}
               columns={[
                 { key: "description", title: "问题描述", wide: true },
@@ -544,6 +549,7 @@ export default function ProjectPage({ user }: { user: User }) {
                     options={[{ value: "", label: "不关联" }, ...issueVehicles]}
                     onSave={(from, to) => save("issues", r, "vehicle_id", from, to)} />,
                 },
+                { key: "responsible_party", title: "责任方", render: issueParty },
                 { key: "is_closed", title: "状态", render: issueStatus },
                 { key: "resolution", title: "处理结果" },
                 {
@@ -599,10 +605,10 @@ export default function ProjectPage({ user }: { user: User }) {
             <EditableCell label={label} type={field === "note" ? "textarea" : "text"} value={project[field]}
               onSave={(from, to) => saveProjectField(field, from, to)} />
           </div>)}
-          <ProjectAmount project={project} onSaved={projectSaved} />
-          <ProjectAcceptanceDate project={project} onSaved={projectSaved} />
           <ProjectPersonnel project={project} onSaved={projectSaved} />
           <ProjectVisas project={project} onSaved={projectSaved} />
+          <ProjectAmount project={project} onSaved={projectSaved} />
+          <ProjectAcceptanceDate project={project} onSaved={projectSaved} />
         </div>
       </Modal>
       {editingVisas && <ProjectVisaEditor key={project.id} project={project} onSaved={projectSaved}
@@ -654,7 +660,7 @@ export default function ProjectPage({ user }: { user: User }) {
             <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)} closing={issueClosing}
               issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)}>
               <VehicleIssueEntry key={activeVehicle.id} vehicleNo={activeVehicle.vehicle_no}
-                onSave={(description, newId) => addVehicleIssue(activeVehicle.id, description, newId)} />
+                onSave={(description, newId, party) => addVehicleIssue(activeVehicle.id, description, newId, party)} />
             </VehicleIssues>
             <h3 className="vehicle-record-heading">车辆记录</h3>
             <p className="muted">
@@ -723,16 +729,21 @@ export default function ProjectPage({ user }: { user: User }) {
 function IssueQuickEntry({ vehicles, vehicleId, onAdd }: {
   vehicles: { value: string; label: string }[];
   vehicleId?: string;
-  onAdd: (description: string, newId: string, vehicleId: string | null) => Promise<void>;
+  onAdd: (description: string, newId: string, vehicleId: string | null, party: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<string>();
+  const [party, setParty] = useState("");
   return <div className="issue-quick">
-    {!vehicleId && vehicles.length > 0 && <Select
-      aria-label="上报问题关联车辆" placeholder="关联车辆（可选）" allowClear showSearch optionFilterProp="label"
-      value={selected} options={vehicles} onChange={setSelected}
-    />}
+    <div className="issue-quick-selects">
+      {!vehicleId && vehicles.length > 0 && <Select
+        aria-label="上报问题关联车辆" placeholder="关联车辆（可选）" allowClear showSearch optionFilterProp="label"
+        value={selected} options={vehicles} onChange={setSelected}
+      />}
+      <IssuePartyField value={party} onChange={setParty} />
+    </div>
     <AddRow placeholder="遇到什么问题？写一句话，回车上报" onAdd={async (description, newId) => {
-      await onAdd(description, newId, vehicleId || selected || null);
+      await onAdd(description, newId, vehicleId || selected || null, party);
+      setParty(current => current === party ? "" : current);
       setSelected(current => current === selected ? undefined : current);
     }} />
   </div>;

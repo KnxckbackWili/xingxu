@@ -93,6 +93,7 @@ class Issue(Record, Base):
     project_id = Column(String(36), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     vehicle_id = Column(String(36), ForeignKey('vehicles.id', ondelete='SET NULL'), nullable=True, index=True)
     description = Column(Text, nullable=False)
+    responsible_party = Column(String(4), nullable=False, default='', server_default='')
     resolution = Column(Text, nullable=False, default='')
     is_closed = Column(Boolean, nullable=False, default=False)
     closed_by = Column(String(36), nullable=True)

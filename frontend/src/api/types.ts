@@ -81,6 +81,7 @@ export const labels: Record<string, string> = {
   stage: "分类",
   chapter: "所属分类",
   description: "问题描述",
+  responsible_party: "责任方",
   resolution: "处理结果",
   done: "完成",
   is_closed: "已结束 / 关闭",
@@ -163,7 +164,7 @@ export type OverviewProject = Project & {
   latest_visit?: (Pick<SiteVisit, "id" | "sequence" | "status"> & { required_pending: number }) | null;
   gaps: Record<Kind, number>;
   totals: Record<string, number>;
-  details: Record<Kind, { id: string; label: string }[]>;
+  details: Record<Kind, { id: string; label: string; responsible_party?: string }[]>;
 };
 export const uuid = () => crypto.randomUUID();
 export const dateText = (value?: string) =>

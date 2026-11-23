@@ -10,24 +10,26 @@ beforeEach(() => vi.resetAllMocks());
 
 it("可从七个常用姓名和已有自定义姓名中多选，可直接保存手动输入的人名", async () => {
   const saved = vi.fn();
-  const updated = {...project, personnel: ["陆晨", "王工", "李工"], rev: 2};
+  const updated = {...project, personnel: ["陆晨", "王工", "李工", "赵工", "周工", "孙工", "钱工"], rev: 2};
   vi.mocked(patch).mockResolvedValue(updated);
   render(<ProjectPersonnel project={project} onSaved={saved} suggestions={["王工", "陆晨", "王工"]} />);
   fireEvent.click(screen.getByRole("button", {name: "立库的项目人员，未设置"}));
-  const select = screen.getByRole("combobox", {name: "下拉选择人员"});
-  expect(within(select).getAllByRole("option").map(item => item.textContent)).toEqual([
-    "下拉选择人员", "谭京鸿", "孙晓杰", "陆晨", "陈新杰", "方国梁", "朱航宇", "江鑫", "王工",
+  const choices = within(screen.getByRole("group", {name: "可选项目人员"}));
+  expect(choices.getAllByRole("checkbox").map(input => input.parentElement?.textContent)).toEqual([
+    "谭京鸿", "孙晓杰", "陆晨", "陈新杰", "方国梁", "朱航宇", "江鑫", "王工",
   ]);
-  fireEvent.change(select, {target: {value: "陆晨"}});
-  fireEvent.change(select, {target: {value: "王工"}});
+  fireEvent.click(choices.getByRole("checkbox", {name: "陆晨"}));
+  fireEvent.click(choices.getByRole("checkbox", {name: "王工"}));
+  expect(choices.getByRole("checkbox", {name: "陆晨"})).toBeChecked();
+  expect(choices.getByRole("checkbox", {name: "王工"})).toBeChecked();
   const input = screen.getByRole("textbox", {name: "手动添加姓名"});
   fireEvent.change(input, {target: {value: " 陆晨 "}});
   fireEvent.click(screen.getByRole("button", {name: "添加姓名"}));
   expect(within(screen.getByRole("list", {name: "已选人员"})).getAllByRole("listitem")).toHaveLength(2);
-  fireEvent.change(input, {target: {value: " 李工 "}});
+  fireEvent.change(input, {target: {value: " 李工、赵工,陆晨，周工\n孙工；钱工 "}});
   fireEvent.click(screen.getByRole("button", {name: "保存人员"}));
   await waitFor(() => expect(saved).toHaveBeenCalledWith(updated));
-  expect(patch).toHaveBeenCalledWith("/projects/p", {personnel: {from: [], to: ["陆晨", "王工", "李工"]}});
+  expect(patch).toHaveBeenCalledWith("/projects/p", {personnel: {from: [], to: updated.personnel}});
 });
 
 it("输入法选词回车保留草稿，普通回车添加，可移除人员并清空名单", async () => {
