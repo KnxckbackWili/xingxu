@@ -10,29 +10,30 @@ import "./project-visas.css";
 type Props = { project: Project; onSaved: (project: Project) => void; compact?: boolean };
 type EditSession = { base: VisaRecord[]; original?: VisaRecord };
 type DisplayStatus = VisaRecord["status"] | "已过期";
-const displayOrder: DisplayStatus[] = ["已过期", "未获签", "待办理", "办理中", "已出签", "免签"];
 const emptyRecord: VisaRecord = {person: "", destination: "", status: "待办理", valid_until: null};
 
 function statusOn(row: VisaRecord, today: string): DisplayStatus {
-  return row.status === "已出签" && row.valid_until && row.valid_until < today ? "已过期" : row.status;
+  return (row.status === "已出签" || row.status === "免签") && row.valid_until && row.valid_until < today ? "已过期" : row.status;
+}
+
+function visaTimeLabel(row: VisaRecord, today: string) {
+  if (!row.valid_until) return row.status === "已出签" ? "未填有效期" : row.status;
+  const days = (Date.parse(row.valid_until + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000;
+  if (days === 0) return "今天到期";
+  return days < 0 ? `已过期 ${-days} 天` : `剩 ${days} 天`;
 }
 
 function useVisaToday(records: VisaRecord[]) {
-  const today = dayjs().format("YYYY-MM-DD");
-  const [, refresh] = useState(0);
-  let nearest = "";
-  for (const row of records) {
-    const date = row.valid_until;
-    if (row.status === "已出签" && date && date >= today && (!nearest || date < nearest)) nearest = date;
-  }
+  const [today, setToday] = useState(() => dayjs().format("YYYY-MM-DD"));
+  const hasDates = records.some(row => row.valid_until);
   useEffect(() => {
-    if (!nearest) return;
+    if (!hasDates) return;
     let timer: number;
     function check() {
       window.clearTimeout(timer);
-      const remaining = dayjs(nearest).add(1, "day").startOf("day").valueOf() - Date.now();
-      if (remaining > 0) timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
-      else refresh(count => count + 1);
+      const now = dayjs();
+      setToday(now.format("YYYY-MM-DD"));
+      timer = window.setTimeout(check, now.add(1, "day").startOf("day").valueOf() - now.valueOf());
     }
     const onVisible = () => { if (!document.hidden) check(); };
     check();
@@ -43,7 +44,7 @@ function useVisaToday(records: VisaRecord[]) {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", check);
     };
-  }, [nearest]);
+  }, [hasDates]);
   return today;
 }
 
@@ -51,8 +52,8 @@ function sameKey(a: VisaRecord, b: VisaRecord) {
   return a.person === b.person && a.destination === b.destination;
 }
 
-function StatusBadge({status, count}: {status: DisplayStatus; count?: number}) {
-  return <span className="visa-status" data-status={status}>{status}{count !== undefined && ` ${count}`}</span>;
+function StatusBadge({status}: {status: DisplayStatus}) {
+  return <span className="visa-status" data-status={status}>{status}</span>;
 }
 
 function VisaEditor({project, session, onSaved, onBack}: Props & {session: EditSession; onBack: () => void}) {
@@ -178,23 +179,15 @@ export function ProjectVisas({project, compact, onSaved, showEmpty = false}: Pro
   const records = project.visa_records ?? [];
   const today = useVisaToday(records);
   if (compact && !records.length && !showEmpty && !open) return null;
-  const destinations = [...new Set(records.map(row => row.destination))];
-  const placeLabel = destinations.slice(0, 2).join("、") + (destinations.length > 2 ? `等 ${destinations.length} 地` : "");
-  const counts = new Map<DisplayStatus, number>();
-  for (const row of records) {
-    const status = statusOn(row, today);
-    counts.set(status, (counts.get(status) ?? 0) + 1);
-  }
-  const statuses = displayOrder.filter(status => counts.has(status));
   return <>
     <button type="button" className={`project-visas${compact ? " is-compact" : ""}${records.length ? "" : " is-empty"}`}
       aria-label={records.length ? undefined : `${project.name}的签证情况，登记签证`}
       onClick={() => setOpen(true)}>
       {(!compact || records.length > 0) && <span className="visa-label"><GlobalOutlined aria-hidden />签证情况</span>}
-      {!records.length ? <span className="visa-empty"><PlusOutlined aria-hidden />登记签证</span> : <>
-        <span className="visa-destination">{placeLabel}{records.length === 1 && ` · ${records[0].person}`}</span>
-        {statuses.map(status => <StatusBadge key={status} status={status} count={records.length > 1 ? counts.get(status) : undefined} />)}
-      </>}
+      {!records.length ? <span className="visa-empty"><PlusOutlined aria-hidden />登记签证</span> : records.map(row =>
+        <span key={JSON.stringify([row.person, row.destination])} className="visa-person-summary visa-status" data-status={statusOn(row, today)}>
+          <strong>{row.person}</strong>{" "}<span>{visaTimeLabel(row, today)}</span>
+        </span>)}
     </button>
     {open && <ProjectVisaEditor project={project} onSaved={onSaved} onClose={() => setOpen(false)} />}
   </>;

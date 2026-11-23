@@ -277,8 +277,8 @@ describe("主要页面", () => {
     expect(domestic.getByRole("button", {name: /的项目人员/}).nextElementSibling).toBe(addVisa);
     const summary = within(screen.getByRole("article", {name: "海外调试"})).getByRole("button", {name: /签证情况/});
     expect(within(screen.getByRole("article", {name: "海外调试"})).getByRole("button", {name: /的项目人员/}).nextElementSibling).toBe(summary);
-    expect(summary).toHaveTextContent("越南");
-    expect(summary).toHaveTextContent("办理中");
+    expect(summary).toHaveTextContent("周工 办理中");
+    expect(summary).not.toHaveTextContent("越南");
     fireEvent.click(summary);
     fireEvent.click(await screen.findByRole("button", {name: /编辑周工前往越南/}));
     expect(screen.getByLabelText("目的地")).toHaveValue("越南");
@@ -503,15 +503,20 @@ describe("主要页面", () => {
     fireEvent.click(row.getByRole("button", {name: "给 AGV-01 添加问题"}));
     const input = row.getByRole("textbox", {name: "AGV-01的问题描述"});
     fireEvent.change(input, {target: {value: "避障雷达误触发"}});
-    fireEvent.change(row.getByRole("combobox", {name: "责任方"}), {target: {value: "我方"}});
+    const select = row.getByRole("combobox", {name: "责任方"});
+    expect(within(select).getAllByRole("option").map(option => option.textContent)).toEqual(
+      ["未指定", "客户", "实施", "汉和", "采购", "供应商", "售前", "研发", "质量", "手动添加"]);
+    fireEvent.change(select, {target: {value: (within(select).getByRole("option", {name: "手动添加"}) as HTMLOptionElement).value}});
+    const party = row.getByRole("textbox", {name: "责任方名称"});
+    fireEvent.change(party, {target: {value: "  现场服务商  "}});
     fireEvent.click(row.getByRole("button", {name: "保存问题"}));
     expect(await row.findByRole("alert")).toHaveTextContent("连接中断");
     expect(input).toHaveValue("避障雷达误触发");
-    expect(row.getByRole("combobox", {name: "责任方"})).toHaveValue("我方");
+    expect(party).toHaveValue("  现场服务商  ");
     fireEvent.click(row.getByRole("button", {name: /保存问题/}));
     await waitFor(() => expect(row.queryByRole("textbox", {name: "AGV-01的问题描述"})).toBeNull());
     const create = vi.mocked(post).mock.calls[0];
-    expect(create).toEqual(["/projects/p/issues", {id: expect.any(String), description: "避障雷达误触发", vehicle_id: "v", responsible_party: "我方"}]);
+    expect(create).toEqual(["/projects/p/issues", {id: expect.any(String), description: "避障雷达误触发", vehicle_id: "v", responsible_party: "现场服务商"}]);
     expect(vi.mocked(post).mock.calls[1]).toEqual(create);
     expect(router.state.location.pathname).toBe("/projects/p/vehicles");
     fireEvent.click(row.getByRole("button", {name: "AGV-01"}));
@@ -668,6 +673,50 @@ describe("主要页面", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledWith(true));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+  it("总览按责任方汇总跨项目的问题，包含自定义名称和关闭记录", async () => {
+    const init = (id: string, name: string, party: string) => ({
+      ...snapshot.project, id, name, gaps: {issues: 1}, totals: {},
+      details: {issues: [{id: id + "-1", label: name + "用电确认", responsible_party: party}]},
+      closed_issues: [{id: id + "-2", label: name + "电源已修复", responsible_party: "施工 A&B"}],
+    });
+    vi.mocked(useSnapshot).mockReturnValue({data: {projects: [
+      init("p1", "一厂", "我方"), init("p2", "二厂", "施工 A&B"),
+    ]}, refresh} as any);
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", {name: "问题一览"}));
+    const drawer = within(await screen.findByRole("dialog", {name: "问题一览"}));
+    const filter = drawer.getByRole("combobox", {name: "按责任方筛选"});
+    expect(drawer.getByRole("status")).toHaveTextContent("2 个项目 · 2 条问题");
+    expect(within(filter).getByRole("option", {name: "我方（1）"})).toBeInTheDocument();
+    fireEvent.change(filter, {target: {value: "p:施工 A&B"}});
+    expect(drawer.getByRole("status")).toHaveTextContent("1 个项目 · 1 条问题");
+    expect(drawer.getByRole("link", {name: "二厂"})).toHaveAttribute("href", "/projects/p2/issues?pending=1&party=%E6%96%BD%E5%B7%A5+A%26B");
+    fireEvent.click(drawer.getByRole("checkbox", {name: "只看未关闭"}));
+    expect(drawer.getByRole("status")).toHaveTextContent("2 个项目 · 3 条问题");
+    expect(drawer.getByText("一厂电源已修复")).toBeInTheDocument();
+    expect(drawer.getByRole("link", {name: "一厂"})).toHaveAttribute("href", "/projects/p1/issues?party=%E6%96%BD%E5%B7%A5+A%26B");
+  });
+  it("项目责任方筛选叠加车辆和状态，未指定与全部各自保留", async () => {
+    vi.mocked(useSnapshot).mockReturnValue({data: {...snapshot, issues: [
+      {id: "1", vehicle_id: "v", description: "车间待确认", responsible_party: "", is_closed: false},
+      {id: "2", vehicle_id: "v", description: "等待采购", responsible_party: "采购", is_closed: false},
+      {id: "3", vehicle_id: "v", description: "已补采购", responsible_party: "采购", is_closed: true},
+      {id: "4", vehicle_id: null, description: "其他采购", responsible_party: "采购", is_closed: false},
+    ]}, refresh} as any);
+    const {router} = project("issues?vehicle=v&pending=1&party=");
+    const filter = screen.getByRole("combobox", {name: "按责任方筛选"});
+    expect(filter).toHaveValue("p:");
+    expect(screen.getAllByText("车间待确认").length).toBeGreaterThan(0);
+    expect(within(filter).getByRole("option", {name: "采购（1）"})).toBeInTheDocument();
+    fireEvent.change(filter, {target: {value: "p:采购"}});
+    expect(new URLSearchParams(router.state.location.search).get("party")).toBe("采购");
+    expect(screen.queryByText("车间待确认")).toBeNull();
+    expect(screen.getAllByText("等待采购").length).toBeGreaterThan(0);
+    expect(screen.queryByText("已补采购")).toBeNull();
+    expect(screen.queryByText("其他采购")).toBeNull();
+    fireEvent.change(filter, {target: {value: "all"}});
+    expect(router.state.location.search).toBe("?vehicle=v&pending=1");
+  });
   it("问题页输入回车直接上报", async () => {
     project("issues");
     const input =
@@ -696,6 +745,29 @@ describe("主要页面", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({ description: "通道需清理", vehicle_id: null })));
   });
+  it("上报默认沿用筛选责任方，切换筛选保留问题草稿和手选结果", async () => {
+    project("issues?party=研发");
+    const select = screen.getByRole("combobox", {name: "责任方"});
+    const filter = screen.getByRole("combobox", {name: "按责任方筛选"});
+    const description = screen.getByPlaceholderText("遇到什么问题？写一句话，回车上报");
+    expect(select).toHaveValue("研发");
+    fireEvent.change(description, {target: {value: "急停需检查"}});
+    fireEvent.change(filter, {target: {value: "p:质量"}});
+    await waitFor(() => expect(select).toHaveValue("质量"));
+    expect(description).toHaveValue("急停需检查");
+    fireEvent.change(select, {target: {value: "采购"}});
+    fireEvent.change(filter, {target: {value: "p:实施"}});
+    await waitFor(() => expect(filter).toHaveValue("p:实施"));
+    expect(select).toHaveValue("采购");
+    fireEvent.keyDown(description, {key: "Enter"});
+    fireEvent.keyUp(description, {key: "Enter"});
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({description: "急停需检查", responsible_party: "采购"})));
+    await waitFor(() => expect(select).toHaveValue("实施"));
+    await waitFor(() => expect(description).toHaveValue(""));
+    fireEvent.change(description, {target: {value: "现场复查"}});
+    fireEvent.keyDown(description, {key: "Enter"});
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/issues", expect.objectContaining({description: "现场复查", responsible_party: "实施"})));
+  });
   it("从车辆进入问题列表时，待办筛选和上报都保留车辆范围", async () => {
     vi.mocked(useSnapshot).mockReturnValue({ data: { ...snapshot, issues: [
       ...snapshot.issues,
@@ -711,6 +783,7 @@ describe("主要页面", () => {
     expect(mobile.getAllByText("插头松动")).toHaveLength(1);
     const party = mobile.getByRole("button", {name: "编辑责任方"});
     expect(party).toHaveTextContent("我方");
+    expect(within(screen.getByRole("combobox", {name: "责任方"})).queryByRole("option", {name: "我方"})).toBeNull();
     expect(party.closest("details")).toBeNull();
     expect(mobile.getByRole("button", {name: "关闭问题：插头松动"}).closest("details")).toBeNull();
     expect(mobile.getByText("处理结果与附件").closest("details")).not.toHaveAttribute("open");

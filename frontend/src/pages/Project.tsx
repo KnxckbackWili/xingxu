@@ -56,6 +56,7 @@ import {
   Toolbar,
 } from "../components/Shared";
 import Person from "../components/Person";
+import { IssuePartyFilter, matchesIssueParty } from "../components/IssuePartyFilter";
 import RequirementDetails from "../components/RequirementDetails";
 import ProjectDocuments from "../components/ProjectDocuments";
 import SiteItems from "../components/SiteItems";
@@ -68,7 +69,8 @@ import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { ProjectPersonnel } from "../components/ProjectPersonnel";
 import { ProjectVisaEditor, ProjectVisas } from "../components/ProjectVisas";
 import { VehicleIssues, vehicleActivityById, type VehicleIssueClosing } from "../components/VehicleActivity";
-import { IssuePartyField, issuePartyOptions, VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
+import { IssuePartyField, VehicleActivityCell, VehicleIssueEntry } from "../components/VehicleIssueEntry";
+import { getIssuePartyOptions, issuePartyValue, manualPartyOption, type IssuePartyDraft, type IssuePartyOption } from "../components/issueParties";
 import { vehicleVisitRows } from "../components/vehicleVisitModel";
 import "../components/vehicle-ledger.css";
 import "../styles/project-layout.css";
@@ -95,6 +97,8 @@ export default function ProjectPage({ user }: { user: User }) {
     `/projects/${id}`,
   );
   const [vehicleSearch, setVehicleSearch] = useState("");
+  // Retain the old umbrella label in saved issues and filters; new assignments use specific teams.
+  const partyOptions = useMemo(() => getIssuePartyOptions(data?.issues || []).filter(option => option.value !== "我方"), [data?.issues]);
   const batch = useMemo(() => data && kind === "vehicles" ? vehicleVisitRows(data, params) : undefined, [data, params, kind]);
   const vehicleActivity = useMemo(() => kind === "vehicles" && data
     ? vehicleActivityById(data.issues, data.vehicle_records) : undefined, [kind, data?.issues, data?.vehicle_records]);
@@ -275,7 +279,7 @@ export default function ProjectPage({ user }: { user: User }) {
       render: vehicleRecordLink,
     },
     { key: "activity", title: "车辆问题",
-      render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)} closing={issueClosing}
+      render: row => <VehicleActivityCell vehicleNo={row.vehicle_no} activity={vehicleActivity?.get(row.id)} closing={issueClosing} partyOptions={partyOptions}
         onSave={(description, newId, party) => addVehicleIssue(row.id, description, newId, party)} />,
     },
     ...(batch?.visit ? [{ key: "visit_tasks", title: batch.phase === "entry" ? "本批次进场" : "本批次撤场", render: visitLinks }] : []),
@@ -300,11 +304,14 @@ export default function ProjectPage({ user }: { user: User }) {
   const issueScope = kind === "issues" ? params.get("vehicle") : null;
   const scopedVehicle = issueScope && d.vehicles.find(v => v.id === issueScope);
   const unlinked = issueScope === "unlinked";
+  const partyFilter = params.get("party");
+  const scopedIssues = kind === "issues" ? d.issues.filter(row => (!only || !row.is_closed) &&
+    (!issueScope || (unlinked ? !row.vehicle_id : row.vehicle_id === issueScope))) : [];
   const issueVehicles = kind === "issues" ? d.vehicles.map(v => ({
     value: v.id, label: v.fleet_no ? `${v.vehicle_no} · ${v.fleet_no}` : v.vehicle_no,
   })) : [];
   const issueParty = (row: Row) => <EditableCell label="责任方" placeholder="未指定" type="select" saveOnSelect
-    options={issuePartyOptions} value={row.responsible_party ?? ""}
+    options={partyOptions} customOption={manualPartyOption} value={row.responsible_party ?? ""}
     onSave={(from, to) => save("issues", row, "responsible_party", from, to)} />;
   const issueStatus = (row: Row) =>
     <button type="button" className={`status-button ${row.is_closed ? "complete" : "missing"}`}
@@ -519,17 +526,21 @@ export default function ProjectPage({ user }: { user: User }) {
         {kind === "issues" && (
           <>
             <Toolbar only={only} setOnly={setOnly} onlyLabel="只看未关闭" exportPath={`${base}/export.xlsx?kind=issues`}
+              extra={<IssuePartyFilter rows={scopedIssues} value={partyFilter} onChange={party => setParams(current => {
+                const next = new URLSearchParams(current);
+                if (party === null) next.delete("party"); else next.set("party", party);
+                return next;
+              })} />}
               onRefresh={() => void refresh(true)} />
             {issueScope && <div className="issue-scope">
               <h2>{unlinked ? "未关联车辆的问题" : scopedVehicle ? `${scopedVehicle.vehicle_no} 的问题` : "这台车辆已移除"}</h2>
               <Link to={`${base}/issues`}>查看全部问题</Link>
             </div>}
             {(!issueScope || scopedVehicle) && <IssueQuickEntry key={`${id}:${issueScope || ""}`} vehicles={issueVehicles}
-              vehicleId={scopedVehicle ? scopedVehicle.id : undefined}
+              vehicleId={scopedVehicle ? scopedVehicle.id : undefined} partyOptions={partyOptions} defaultParty={partyFilter}
               onAdd={(description, newId, vehicleId, party) => add("issues", { description, vehicle_id: vehicleId, responsible_party: party }, newId)} />}
             <EditableGrid
-              rows={d.issues.filter(r => (!only || !r.is_closed) &&
-                (!issueScope || (unlinked ? !r.vehicle_id : r.vehicle_id === issueScope)))}
+              rows={scopedIssues.filter(row => matchesIssueParty(row, partyFilter))}
               mobileOverview={{
                 render: row => <div className="issue-mobile-overview">
                   <EditableCell label="问题描述" value={row.description} onSave={(from, to) => save("issues", row, "description", from, to)} />
@@ -578,7 +589,7 @@ export default function ProjectPage({ user }: { user: User }) {
               ]}
               onSave={(r, k, f, t) => save("issues", r, k, f, t)}
               onDelete={(r) => void del("issues", r)}
-              empty={issueScope ? (only ? "当前范围暂无未关问题" : "当前范围暂无问题") : (only ? "所有问题都已关闭" : "暂无问题，遇到情况随手记一条")}
+              empty={partyFilter !== null ? "当前筛选下没有问题" : issueScope ? (only ? "当前范围暂无未关问题" : "当前范围暂无问题") : (only ? "所有问题都已关闭" : "暂无问题，遇到情况随手记一条")}
             />
           </>
         )}
@@ -659,7 +670,7 @@ export default function ProjectPage({ user }: { user: User }) {
             </div>
             <VehicleIssues activity={vehicleActivity?.get(activeVehicle.id)} closing={issueClosing}
               issuePath={`${base}/issues?vehicle=${encodeURIComponent(activeVehicle.id)}`} onNavigate={() => setVehicle(undefined)}>
-              <VehicleIssueEntry key={activeVehicle.id} vehicleNo={activeVehicle.vehicle_no}
+              <VehicleIssueEntry key={activeVehicle.id} vehicleNo={activeVehicle.vehicle_no} partyOptions={partyOptions}
                 onSave={(description, newId, party) => addVehicleIssue(activeVehicle.id, description, newId, party)} />
             </VehicleIssues>
             <h3 className="vehicle-record-heading">车辆记录</h3>
@@ -726,24 +737,27 @@ export default function ProjectPage({ user }: { user: User }) {
     </>
   );
 }
-function IssueQuickEntry({ vehicles, vehicleId, onAdd }: {
+function IssueQuickEntry({ vehicles, vehicleId, partyOptions, defaultParty, onAdd }: {
   vehicles: { value: string; label: string }[];
   vehicleId?: string;
+  partyOptions: IssuePartyOption[];
+  defaultParty: string | null;
   onAdd: (description: string, newId: string, vehicleId: string | null, party: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<string>();
-  const [party, setParty] = useState("");
+  const [chosenParty, setChosenParty] = useState<IssuePartyDraft>();
+  const party = chosenParty ?? {manual: false, value: defaultParty ?? ""};
   return <div className="issue-quick">
     <div className="issue-quick-selects">
       {!vehicleId && vehicles.length > 0 && <Select
         aria-label="上报问题关联车辆" placeholder="关联车辆（可选）" allowClear showSearch optionFilterProp="label"
         value={selected} options={vehicles} onChange={setSelected}
       />}
-      <IssuePartyField value={party} onChange={setParty} />
+      <IssuePartyField value={party} options={partyOptions} onChange={setChosenParty} />
     </div>
     <AddRow placeholder="遇到什么问题？写一句话，回车上报" onAdd={async (description, newId) => {
-      await onAdd(description, newId, vehicleId || selected || null, party);
-      setParty(current => current === party ? "" : current);
+      await onAdd(description, newId, vehicleId || selected || null, issuePartyValue(party));
+      setChosenParty(current => current === chosenParty ? undefined : current);
       setSelected(current => current === selected ? undefined : current);
     }} />
   </div>;

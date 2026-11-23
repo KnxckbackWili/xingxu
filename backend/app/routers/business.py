@@ -86,7 +86,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
     # Include IDs and tombstones: deleting/restoring a project must never reuse an old ETag.
     projects = db.query(Project).order_by(Project.created_at.desc(), Project.id).all()
     revisions = '|'.join(f'{p.id}:{p.rev}:{p.deleted_at}' for p in projects)
-    revision = sha256(f'overview-v8|{revisions}'.encode()).hexdigest()[:24]
+    revision = sha256(f'overview-v9|{revisions}'.encode()).hexdigest()[:24]
     etag = f'"overview-{revision}"'
     if _not_modified(request, etag, revision):
         return Response(status_code=304, headers={'ETag': etag})
@@ -98,7 +98,9 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             continue
         snap = project_snapshot(db, project)
         summary = calculate_gaps(snap)
-        results.append({**serialize(project), **summary})
+        closed_issues = [{'id': issue['id'], 'label': issue['description'], 'responsible_party': issue['responsible_party']}
+                         for issue in snap['issues'] if issue['is_closed']]
+        results.append({**serialize(project), **summary, 'closed_issues': closed_issues})
     return {'projects': results, 'rev': revision}
 
 

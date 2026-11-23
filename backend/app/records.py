@@ -203,13 +203,13 @@ def validate_values(kind, values, *, create=False):
                 raise HTTPException(422, '文本栏目必须填写文字')
             value = value.strip()
             limit = (10000 if key in {'content', 'description', 'resolution', 'note', 'commissioning_note'}
-                     else {'chapter': 500, 'recorded_by_name': 100, 'unit': 50, 'status_label': 40}.get(key, 200))
+                     else {'chapter': 500, 'recorded_by_name': 100, 'unit': 50, 'status_label': 40, 'responsible_party': 100}.get(key, 200))
             if len(value) > limit:
                 raise HTTPException(422, f'{FIELDS[kind][key]}不能超过 {limit} 字')
             if key in REQUIRED.get(kind, set()) and not value:
                 raise HTTPException(422, '必填栏目不能为空')
-        if key == 'responsible_party' and value not in ('', '客户', '我方'):
-            raise HTTPException(422, '责任方可选择客户或我方，也可留空')
+        if key == 'responsible_party' and any(ord(char) < 32 or char in '\x7f\x85\u2028\u2029' for char in value):
+            raise HTTPException(422, '责任方须填写单行文字')
         if key == 'category' and kind == 'items' and value not in {'equipment', 'tool', 'spare_part', 'material', 'consumable', 'document', 'other'}:
             raise HTTPException(422, '物品分类不正确')
         if key == 'ownership' and kind == 'items' and value not in {'company', 'client', 'third_party'}:

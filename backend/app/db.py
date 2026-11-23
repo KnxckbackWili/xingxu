@@ -305,8 +305,19 @@ def _init_db():
             connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN visa_records JSON NOT NULL DEFAULT '[]'")
         if 'expected_acceptance_date' not in project_columns:
             connection.exec_driver_sql('ALTER TABLE projects ADD COLUMN expected_acceptance_date VARCHAR(10)')
-        if 'responsible_party' not in {col['name'] for col in inspect(connection).get_columns('issues')}:
-            connection.exec_driver_sql("ALTER TABLE issues ADD COLUMN responsible_party VARCHAR(4) NOT NULL DEFAULT ''")
+        party = next((col for col in inspect(connection).get_columns('issues') if col['name'] == 'responsible_party'), None)
+        if party is None:
+            connection.exec_driver_sql("ALTER TABLE issues ADD COLUMN responsible_party VARCHAR(100) NOT NULL DEFAULT ''")
+        elif party['type'].length == 4:
+            if _is_sqlite:
+                # SQLite cannot ALTER COLUMN TYPE. Keep the copy and column swap atomic.
+                with connection.begin_nested():
+                    connection.exec_driver_sql("ALTER TABLE issues ADD COLUMN responsible_party_wide VARCHAR(100) NOT NULL DEFAULT ''")
+                    connection.exec_driver_sql("UPDATE issues SET responsible_party_wide = responsible_party WHERE responsible_party <> ''")
+                    connection.exec_driver_sql('ALTER TABLE issues DROP COLUMN responsible_party')
+                    connection.exec_driver_sql('ALTER TABLE issues RENAME COLUMN responsible_party_wide TO responsible_party')
+            else:
+                connection.exec_driver_sql('ALTER TABLE issues ALTER COLUMN responsible_party TYPE VARCHAR(100)')
     from app.seed.seed_data import seed_all
     with SessionLocal() as db:
         for old in carried:

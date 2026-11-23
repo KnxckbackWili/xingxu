@@ -8,6 +8,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EditableCell, AddRow } from "./EditableGrid";
+import { getIssuePartyOptions, manualPartyOption } from "./issueParties";
 import { ApiError } from "../api/client";
 import { Modal } from "antd";
 beforeEach(() =>
@@ -136,7 +137,7 @@ describe("格子编辑", () => {
       expect(save).toHaveBeenLastCalledWith("同事的值", "我的值"),
     );
   });
-  const parties = ["未指定", "客户", "我方"].map((label, i) => ({value: i ? label : "", label}));
+  const parties = getIssuePartyOptions([]);
   it("责任方点击即展开，Esc 放弃，键盘选中立即保存且失焦不重复提交", async () => {
     let finish!: () => void;
     const save = vi.fn().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
@@ -173,6 +174,24 @@ describe("格子编辑", () => {
     expect(await screen.findByText("你填写的是：客户")).toBeInTheDocument();
     await user.click(screen.getByRole("button", {name: "用我的"}));
     await waitFor(() => expect(save.mock.calls).toEqual([["", "客户"], ["", "客户"], ["我方", "客户"]]));
+  });
+  it("现有自定义责任方可复用，手动添加会修剪并保留历史原值", async () => {
+    const options = getIssuePartyOptions([{ responsible_party: "外包" }, { responsible_party: "外包" }]);
+    const save = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<EditableCell value="我方" label="责任方" type="select" options={options} customOption={manualPartyOption} saveOnSelect onSave={save} />);
+    await user.click(screen.getByRole("button", {name: "编辑责任方"}));
+    expect(screen.getAllByRole("option", {name: "外包"})).toHaveLength(1);
+    await user.click(screen.getByRole("option", {name: "手动添加"}));
+    const input = screen.getByRole("textbox", {name: "责任方名称"});
+    expect(input).toHaveFocus();
+    fireEvent.change(input, {target: {value: "超".repeat(101)}});
+    fireEvent.keyDown(input, {key: "Enter"});
+    expect(screen.getByText("责任方名称不能超过 100 个字。")).toBeVisible();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(input, {target: {value: "  盘柜组  "}});
+    await user.click(screen.getByRole("button", {name: "重试保存"}));
+    expect(save).toHaveBeenCalledExactlyOnceWith("我方", "盘柜组");
   });
   it("数字格子提交数值", async () => {
     const save = vi.fn().mockResolvedValue({});

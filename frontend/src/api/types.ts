@@ -164,6 +164,7 @@ export type OverviewProject = Project & {
   latest_visit?: (Pick<SiteVisit, "id" | "sequence" | "status"> & { required_pending: number }) | null;
   gaps: Record<Kind, number>;
   totals: Record<string, number>;
+  closed_issues?: { id: string; label: string; responsible_party?: string }[];
   details: Record<Kind, { id: string; label: string; responsible_party?: string }[]>;
 };
 export const uuid = () => crypto.randomUUID();

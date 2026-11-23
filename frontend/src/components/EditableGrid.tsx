@@ -27,6 +27,7 @@ export function EditableCell({
   type = "text",
   options = [],
   saveOnSelect = false,
+  customOption,
 }: {
   value: any;
   onSave: (from: any, to: any) => Promise<any>;
@@ -36,6 +37,7 @@ export function EditableCell({
   type?: Column["type"] | "textarea";
   options?: Column["options"];
   saveOnSelect?: boolean;
+  customOption?: { value: string; label: string; placeholder: string; parse: (input: string) => string };
 }) {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState(""),
@@ -44,6 +46,7 @@ export function EditableCell({
     ),
     [error, setError] = useState("");
   const [acceptedValue, setAcceptedValue] = useState<{ value: any }>();
+  const [enteringCustom, setEnteringCustom] = useState(false);
   const displayValue = acceptedValue ? acceptedValue.value : value;
   const text = formatText ? formatText(String(displayValue ?? "")) : String(displayValue ?? "");
   useEffect(() => setAcceptedValue(undefined), [value]);
@@ -55,13 +58,22 @@ export function EditableCell({
     original.current = displayValue;
     setDraft(String(displayValue ?? ""));
     setEditing(true);
+    setEnteringCustom(false);
     setStatus("idle");
     setError("");
     canceled.current = false;
   };
   const save = async (forceFrom?: any, nextDraft = draft) => {
     if (busy.current || canceled.current || conflictOpen.current) return;
-    const to = type === "number" ? Number(nextDraft) : nextDraft;
+    let to = type === "number" ? Number(nextDraft) : nextDraft;
+    if (enteringCustom && customOption) {
+      try { to = customOption.parse(nextDraft); }
+      catch (failure) {
+        setError((failure as Error).message);
+        setStatus("error");
+        return;
+      }
+    }
     const from = forceFrom === undefined ? original.current : forceFrom;
     if (to === from || (to === "" && from == null)) {
       setEditing(false);
@@ -155,7 +167,17 @@ export function EditableCell({
     <div className={`edit-cell ${editing ? "editing" : ""} ${status}`}>
       {editing ? (
         <div className="edit-input">
-          {type === "select" ? (
+          {enteringCustom && customOption ? (
+            <>
+              <Input {...inputProps} aria-label={`${label}名称`} placeholder={customOption.placeholder} readOnly={status === "saving"}
+                onBlur={() => {
+                  if (!draft.trim() && !busy.current && !conflictOpen.current) setEditing(false);
+                  else void save();
+                }} />
+              {status !== "error" && <Button size="small" aria-label={`保存${label}`} loading={status === "saving"}
+                onMouseDown={event => event.preventDefault()} onClick={() => void save()}>保存</Button>}
+            </>
+          ) : type === "select" ? (
             <Select
               aria-label={label}
               autoFocus
@@ -165,9 +187,18 @@ export function EditableCell({
               disabled={saveOnSelect && status === "saving"}
               optionFilterProp="label"
               value={saveOnSelect ? draft : draft || undefined}
-              options={options}
-              onChange={(v) => setDraft(v)}
-              onSelect={saveOnSelect ? choice => void save(undefined, choice) : undefined}
+              options={customOption ? [...options, customOption] : options}
+              onChange={choice => {
+                if (choice !== customOption?.value) setDraft(choice);
+              }}
+              onSelect={choice => {
+                if (customOption && choice === customOption.value) {
+                  setDraft("");
+                  setError("");
+                  setStatus("idle");
+                  setEnteringCustom(true);
+                } else if (saveOnSelect) void save(undefined, choice);
+              }}
               onBlur={() => {
                 if (!saveOnSelect) void save();
                 else if (status === "idle" && !busy.current && !conflictOpen.current) setEditing(false);

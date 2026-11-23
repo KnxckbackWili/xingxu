@@ -184,6 +184,29 @@ def test_existing_v4_adds_issue_responsibility_without_changing_issues(client):
     init_db()
     assert client.get(path).json()['issues'][0]['responsible_party'] == '客户'
 
+
+def test_previous_v4_issue_responsibilities_accept_longer_names(client):
+    from uuid import uuid4
+    from app.db import init_db
+    pid = client.post('/api/projects', json={'name': '历史责任方'}).json()['id']
+    path = '/api/projects/' + pid
+    issue = client.post(path + '/issues', json={'id': str(uuid4()), 'description': '设备检修', 'responsible_party': '我方'}).json()
+    before = client.get(path).json()
+    with engine.begin() as conn:
+        conn.exec_driver_sql('ALTER TABLE issues DROP COLUMN responsible_party')
+        conn.exec_driver_sql("ALTER TABLE issues ADD COLUMN responsible_party VARCHAR(4) NOT NULL DEFAULT ''")
+        conn.exec_driver_sql("UPDATE issues SET responsible_party='我方'")
+    init_db()
+    assert client.get(path).json() == before
+    party_type = next(col['type'] for col in inspect(engine).get_columns('issues') if col['name'] == 'responsible_party')
+    assert party_type.length == 100
+    name = '现场电气施工组'
+    change = {'responsible_party': {'from': '我方', 'to': name}}
+    assert client.patch(path + '/issues/' + issue['id'], json=change).status_code == 200
+    init_db()
+    assert client.get(path).json()['issues'][0]['responsible_party'] == name
+
+
 def test_cleanup_keeps_recent_and_purges_expired(db,admin,tmp_path):
     from app import config
     from app.services.cleanup import cleanup

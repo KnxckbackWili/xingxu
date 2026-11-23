@@ -31,16 +31,19 @@ it("未登记时不占用总览空间；首次可从项目人员中选取，也�
   expect(patch).toHaveBeenCalledWith("/projects/p", {visa_records: {from: [], to: [record]}});
 });
 
-it("总览区分过期与到期当天仍有效的签证，人员清单显示各自目的地和有效日期", () => {
+it("摘要按人员显示签证剩余天数，无有效期时显示办理情况，目的地仍可在详情查看", () => {
   const until = dayjs().format("YYYY-MM-DD");
   const old = dayjs().subtract(1, "day").format("YYYY-MM-DD");
+  const future = dayjs().add(14, "day").format("YYYY-MM-DD");
   const rows: VisaRecord[] = [
     {...pending, status: "已出签", valid_until: old}, {...pending, person: "李工", status: "已出签", valid_until: until},
-    {...pending, person: "张工", destination: "越南", valid_until: old},
+    {...pending, person: "张工", destination: "越南"}, {...pending, person: "周工", status: "已出签"},
+    {...pending, destination: "俄罗斯", status: "免签", valid_until: future},
   ];
   render(<ProjectVisas project={{...project, visa_records: rows}} compact onSaved={vi.fn()} />);
   const summary = screen.getByRole("button", {name: /签证情况/});
-  for (const text of ["匈牙利、越南", "已过期 1", "已出签 1", "办理中 1"]) expect(summary).toHaveTextContent(text);
+  for (const text of ["陆晨 已过期 1 天", "李工 今天到期", "张工 办理中", "周工 未填有效期", "陆晨 剩 14 天"]) expect(summary).toHaveTextContent(text);
+  expect(summary).not.toHaveTextContent(/匈牙利|越南|俄罗斯/);
   fireEvent.click(summary);
   const list = screen.getByRole("list", {name: "签证记录"});
   const person = within(list).getByRole("button", {name: "编辑陆晨前往匈牙利的签证"});
@@ -112,12 +115,14 @@ it("跨过本地到期日午夜自动更新，在后台跨天后重新聚焦也�
     ];
     render(<ProjectVisas project={{...project, visa_records: rows}} onSaved={vi.fn()} />);
     const summary = screen.getByRole("button", {name: /签证情况/});
-    expect(summary).toHaveTextContent("已出签 2");
+    expect(summary).toHaveTextContent("陆晨 今天到期");
+    expect(summary).toHaveTextContent("李工 剩 3 天");
     act(() => { vi.advanceTimersByTime(250); });
-    expect(summary).toHaveTextContent("已过期 1");
-    expect(summary).toHaveTextContent("已出签 1");
+    expect(summary).toHaveTextContent("陆晨 已过期 1 天");
+    expect(summary).toHaveTextContent("李工 剩 2 天");
     vi.setSystemTime(new Date(2028, 5, 9, 8));
     act(() => { window.dispatchEvent(new Event("focus")); });
-    expect(summary).toHaveTextContent("已过期 2");
+    expect(summary).toHaveTextContent("陆晨 已过期 4 天");
+    expect(summary).toHaveTextContent("李工 已过期 1 天");
   } finally { vi.useRealTimers(); }
 });

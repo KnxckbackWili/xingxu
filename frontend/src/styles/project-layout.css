@@ -10,8 +10,12 @@
 .issue-quick-selects { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .issue-quick-selects > .ant-select { min-width: 138px; }
 .issue-party-field, .issue-mobile-party { display: inline-flex; align-items: center; gap: 6px; color: var(--agv-text-secondary); font-size: 12px; }
+.issue-party-field { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.issue-party-field label { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.issue-party-field .ant-input { width: 10em; max-width: 100%; }
 .issue-party-field select {
   padding: 3px 5px; min-height: 32px; border: 1px solid var(--agv-border); border-radius: var(--agv-radius);
+  min-width: 0; max-width: min(15em, 64vw);
   color: var(--agv-text); background: var(--agv-bg-container); font: inherit;
 }
 .vehicle-issue-entry-actions .issue-party-field { margin-inline-end: auto; }

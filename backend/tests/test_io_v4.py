@@ -32,13 +32,13 @@ def add(client, pid, kind, **values):
 
 def test_six_sheets_and_formula_as_literal(client, pid):
     add(client, pid, 'items', name='=HYPERLINK("https://example.com")', quantity=2)
-    add(client, pid, 'issues', description='现场电源', responsible_party='客户')
+    add(client, pid, 'issues', description='现场电源', responsible_party='现场电气施工组')
     result = client.get(f'/api/projects/{pid}/export.xlsx')
     assert result.status_code == 200
     wb = load_workbook(BytesIO(result.content))
     assert wb.sheetnames == ['车辆', '车辆记录', '工作', '问题', '资料', '物品']
     header, issue = wb['问题'].values
-    assert issue[header.index('责任方')] == '客户'
+    assert issue[header.index('责任方')] == '现场电气施工组'
     assert wb['物品']['A2'].data_type == 's'
     assert wb['物品']['A2'].value.startswith('=HYPERLINK')
 

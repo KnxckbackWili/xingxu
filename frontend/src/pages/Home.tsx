@@ -20,6 +20,7 @@ import {
   CheckOutlined,
   SearchOutlined,
   FolderOpenOutlined,
+  UnorderedListOutlined,
   DeleteOutlined,
 } from "@ant-design/icons";
 import { api, patch, post } from "../api/client";
@@ -44,6 +45,7 @@ import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { usualPersonnelNames } from "../components/Person";
 import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
 import { ProjectVisas } from "../components/ProjectVisas";
+import { IssuesOverview } from "../components/IssuePartyFilter";
 import "../styles/overview-library.css";
 export function ProjectCreate({
   onCreated,
@@ -337,6 +339,7 @@ export default function Home() {
   }>("/overview");
   const [search, setSearch] = useState(""),
     [trashOpen, setTrashOpen] = useState(false);
+  const [issuesOpen, setIssuesOpen] = useState(false);
   const [statusProject, setStatusProject] = useState<Project>();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [personFilter, setPersonFilter] = useState<string | null>(null);
@@ -373,10 +376,11 @@ export default function Home() {
       <PageTitle
         title="项目总览"
         actions={
-          <><Button icon={<DeleteOutlined />} onClick={() => setTrashOpen(true)}>回收站</Button><ProjectCreate
-            personnelSuggestions={personnelSuggestions}
-            onCreated={(id) => navigate(`/projects/${id}/plan`)}
-          /></>
+          <>
+            <Button icon={<UnorderedListOutlined aria-hidden />} disabled={!data} onClick={() => setIssuesOpen(true)}>问题一览</Button>
+            <Button icon={<DeleteOutlined />} onClick={() => setTrashOpen(true)}>回收站</Button>
+            <ProjectCreate personnelSuggestions={personnelSuggestions} onCreated={id => navigate(`/projects/${id}/plan`)} />
+          </>
         }
       />
       {error && data && <Alert type="warning" message={error} />}
@@ -479,6 +483,7 @@ export default function Home() {
       )}
       {statusProject && <ProjectStatusEditor key={statusProject.id} project={statusProject}
         onClose={() => setStatusProject(undefined)} onSaved={updated => { projectSaved(updated); setStatusProject(undefined); }} />}
+      {issuesOpen && <IssuesOverview projects={allProjects} onClose={() => setIssuesOpen(false)} />}
       <Drawer title="项目回收站" open={trashOpen} onClose={() => setTrashOpen(false)} width={640} destroyOnClose>
         <ProjectTrash onRestored={() => refresh(true)} />
       </Drawer>

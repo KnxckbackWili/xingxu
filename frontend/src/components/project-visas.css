@@ -21,7 +21,7 @@
 .visa-label, .visa-empty, .visa-who { display: inline-flex; align-items: center; gap: 5px; }
 .visa-label { color: var(--agv-text-secondary); white-space: nowrap; font-size: 12px; }
 .visa-empty { color: var(--agv-link); }
-.visa-destination, .visa-who { min-width: 0; overflow-wrap: anywhere; }
+.visa-who { min-width: 0; overflow-wrap: anywhere; }
 .visa-status {
   display: inline-block;
   flex: none;
@@ -37,6 +37,8 @@
 .visa-status[data-status="办理中"] { color: var(--agv-primary); background: var(--agv-primary-soft); }
 .visa-status[data-status="已出签"], .visa-status[data-status="免签"] { color: var(--agv-success); background: var(--agv-success-soft); }
 .visa-status[data-status="已过期"], .visa-status[data-status="未获签"] { color: var(--agv-danger); background: var(--agv-danger-soft); }
+.visa-person-summary.visa-status { max-width: 100%; overflow-wrap: anywhere; font-weight: 400; }
+.visa-person-summary > span { display: inline-block; }
 .visa-records { display: grid; gap: 5px; margin: 14px 0 0; padding: 0; list-style: none; }
 .visa-records button {
   display: flex;

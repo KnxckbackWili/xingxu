@@ -40,14 +40,26 @@ def test_issue_responsibility_is_optional_editable_and_audited(client, employee_
     rid = issue['id']
     assert patch(employee_client, pid, 'issues', rid, 'responsible_party', '', '客户').status_code == 200
     assert patch(client, pid, 'issues', rid, 'responsible_party', '', '我方').status_code == 409
-    assert patch(client, pid, 'issues', rid, 'responsible_party', '客户', '厂商').status_code == 422
-    assert patch(client, pid, 'issues', rid, 'is_closed', False, True).json()['responsible_party'] == '客户'
-    assert snapshot(client, pid)['issues'][0]['responsible_party'] == '客户'
-    assert patch(client, pid, 'issues', rid, 'responsible_party', '客户', '').status_code == 200
+    custom = '现场电气施工组'
+    assert patch(client, pid, 'issues', rid, 'responsible_party', '客户', '  ' + custom + '  ').json()['responsible_party'] == custom
+    for invalid in ['超' * 101, 123, 'a\x00b', 'a\x7fb', '多\n行', '多\u2028行']:
+        assert patch(client, pid, 'issues', rid, 'responsible_party', custom, invalid).status_code == 422
+    assert patch(client, pid, 'issues', rid, 'is_closed', False, True).json()['responsible_party'] == custom
+    assert snapshot(client, pid)['issues'][0]['responsible_party'] == custom
+    assert patch(client, pid, 'issues', rid, 'responsible_party', custom, '').status_code == 200
     assert create(client, pid, 'issues', description='地面清理', responsible_party='我方')['responsible_party'] == '我方'
     history = client.get('/api/history', params={'project_id': pid}).json()
     changes = [(h['old_value'], h['new_value']) for h in history if h['field'] == 'responsible_party']
-    assert changes == [('客户', ''), ('', '客户')]
+    assert changes == [(custom, ''), ('客户', custom), ('', '客户')]
+
+
+def test_issue_presets_and_custom_labels_reach_overview(client):
+    pid = project(client)
+    labels = ['客户', '实施', '汉和', '采购', '供应商', '售前', '研发', '质量', '工' * 100]
+    for party in labels:
+        create(client, pid, 'issues', description='设备问题', responsible_party=party)
+    summary = next(row for row in client.get('/api/overview').json()['projects'] if row['id'] == pid)
+    assert sorted(row['responsible_party'] for row in summary['details']['issues']) == sorted(labels)
 
 def test_project_status_shared_across_overview_and_snapshot(client, employee_client):
     label = '🚚' * 40
@@ -744,3 +756,15 @@ def test_stage_rename_is_atomic_merges_groups_and_increments_once(client, db):
     assert all(log['old_value'] == '安装' and log['new_value'] == '调试' for log in logs)
     assert client.post(path, json={'from': '调试', 'to': '调试'}).json()['affected'] == 0
     assert snapshot(client, pid)['rev'] == before['rev'] + 1
+
+
+def test_overview_issues_move_between_open_and_closed_lists(client):
+    pid = project(client)
+    issue = create(client, pid, 'issues', description='确认接线', responsible_party='电气组')
+    detail = {'id': issue['id'], 'label': issue['description'], 'responsible_party': '电气组'}
+    for old, new in [(False, True), (True, False)]:
+        assert patch(client, pid, 'issues', issue['id'], 'is_closed', old, new).status_code == 200
+        row = next(row for row in client.get('/api/overview').json()['projects'] if row['id'] == pid)
+        assert row['closed_issues'] == ([detail] if new else [])
+        assert row['details']['issues'] == ([] if new else [detail])
+        assert row['gaps']['issues'] == (0 if new else 1)
