@@ -85,34 +85,21 @@ h3 {
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   color: var(--agv-text);
-  padding: 0 12px;
+  padding: 4px 0;
   text-decoration: none;
 }
 .brand-symbol {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  background: var(--agv-primary);
-  color: var(--agv-on-primary);
-  font-size: 22px;
-  font-weight: 650;
-  border-radius: 12px;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
 }
 .brand strong {
-  font-size: 22px;
-  letter-spacing: 3px;
-  line-height: 1.2;
-}
-.brand strong span {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 2px;
-  color: var(--agv-text-secondary);
-  font-weight: 500;
-  margin-top: 6px;
+  font-size: clamp(14px, 1.4vw, 16px);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 .sidebar .workspace-nav {
   margin-top: 28px;

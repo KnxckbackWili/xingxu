@@ -1,4 +1,4 @@
-# 行序 · 项目工作台 4.0
+# AGV海外项目管理 4.0
 
 给 AGV 实施团队使用的共享项目记录本。打开首页就能看到每个项目的车辆、工作、问题、资料、物品还差哪些；进入项目后直接点格子修改。
 
@@ -8,16 +8,16 @@
 
 登录页和工作台均提供下载入口。也可以直接下载[中文安装程序](https://xingxu-v4.arrowwood.top:8773/downloads/windows/setup.exe)或[免安装 ZIP](https://xingxu-v4.arrowwood.top:8773/downloads/windows/portable.zip)。
 
-Windows 10/11 x64 用户可以运行中文安装程序，也可以将便携 ZIP 完整解压后打开「行序.exe」。客户端连接行序正式站，使用现有团队账号登录。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Evergreen 运行时，缺少 WebView2 时客户端会提示打开微软下载页。
+Windows 10/11 x64 用户可以运行中文安装程序，也可以将便携 ZIP 完整解压后打开「AGV海外项目管理.exe」。客户端连接正式站，使用现有团队账号登录。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Evergreen 运行时，缺少 WebView2 时客户端会提示打开微软下载页。
 
 在仓库根目录使用 Python 3、Pillow、Mono 和 NSIS 3 构建 Windows 包。
 
 ```sh
-out="../deliveries/行序桌面客户端-4.0.0"
-python3 desktop/windows/build.py "$out/行序-Windows-x64.zip"
-desktop/windows/build-installer.sh "$out/行序-Windows-x64.zip" "$out/行序-Windows-x64-安装程序.exe"
-install -m 644 "$out/行序-Windows-x64-安装程序.exe" frontend/public/downloads/windows/setup.exe
-install -m 644 "$out/行序-Windows-x64.zip" frontend/public/downloads/windows/portable.zip
+out="../deliveries/AGV海外项目管理桌面客户端-4.0.0"
+python3 desktop/windows/build.py "$out/AGV海外项目管理-Windows-x64.zip"
+desktop/windows/build-installer.sh "$out/AGV海外项目管理-Windows-x64.zip" "$out/AGV海外项目管理-Windows-x64-安装程序.exe"
+install -m 644 "$out/AGV海外项目管理-Windows-x64-安装程序.exe" frontend/public/downloads/windows/setup.exe
+install -m 644 "$out/AGV海外项目管理-Windows-x64.zip" frontend/public/downloads/windows/portable.zip
 ```
 
 ## 本地开发

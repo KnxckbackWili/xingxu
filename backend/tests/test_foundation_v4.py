@@ -391,8 +391,8 @@ def test_public_windows_downloads_serve_attachments_and_support_resume(monkeypat
     public = Path(__file__).resolve().parents[2] / 'frontend/public'
     monkeypatch.setattr(main, 'web', public)
     with TestClient(app) as visitor:
-        for package, filename, magic in [('setup.exe', '行序-Windows-x64-安装程序.exe', b'MZ'),
-                                         ('portable.zip', '行序-Windows-x64.zip', b'PK')]:
+        for package, filename, magic in [('setup.exe', 'AGV海外项目管理-Windows-x64-安装程序.exe', b'MZ'),
+                                         ('portable.zip', 'AGV海外项目管理-Windows-x64.zip', b'PK')]:
             path = '/downloads/windows/' + package
             expected = (public / 'downloads/windows' / package).read_bytes()
             assert expected.startswith(magic)

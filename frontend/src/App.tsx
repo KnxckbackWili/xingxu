@@ -42,6 +42,7 @@ import {
   WindowsOutlined,
 } from "@ant-design/icons";
 import { api, post, put } from "./api/client";
+import { productName } from "./brand";
 import type { User } from "./api/types";
 import Person from "./components/Person";
 import Home from "./pages/Home";
@@ -167,8 +168,8 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
       </div>
       <section className="login-panel" aria-labelledby="login-title">
         <div className="login-form">
-          <h1 id="login-title">登录行序</h1>
-          <p className="login-description">使用团队账号进入 AGV 项目工作台</p>
+          <h1 id="login-title">{productName}</h1>
+          <p className="login-description">使用团队账号登录</p>
           <Form
             layout="vertical"
             requiredMark={false}
@@ -280,8 +281,8 @@ function Shell({
   ];
   const brand = (
     <NavLink to="/" className="brand" onClick={() => setMenu(false)}>
-      <span className="brand-symbol">序</span>
-      <strong>行序<span>项目工作台</span></strong>
+      <img className="brand-symbol" src="/xingxu-icon-192.png" alt="" width={26} height={26} />
+      <strong>{productName}</strong>
     </NavLink>
   );
   const navigation = (
@@ -331,7 +332,7 @@ function Shell({
               </Link>
             ) : (
               <span className="header-product">
-                <b className="header-brand">行序</b><span>/</span>{" "}
+                <b className="header-brand">{productName}</b><span>/</span>{" "}
                 {nav.find((n) => n.path === "/" ? location.pathname === "/" : location.pathname.startsWith(n.path))?.title}
               </span>
             )}

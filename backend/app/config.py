@@ -7,6 +7,7 @@ from typing import Optional
 
 # Base directory
 BASE_DIR = Path(__file__).resolve().parent.parent
+APP_NAME = "AGV海外项目管理"
 APP_VERSION = os.getenv("APP_VERSION", "4.0.0")
 
 # Data directory (SQLite DB, uploads)

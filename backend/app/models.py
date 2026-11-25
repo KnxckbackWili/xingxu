@@ -1,4 +1,4 @@
-"""行序 4.0：项目执行、章节模板与现场物品。业务对象软删除，审计只追加。"""
+"""项目执行、章节模板与现场物品。业务对象软删除，审计只追加。"""
 from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import Column, String, Text, Integer, BigInteger, Boolean, Float, DateTime, ForeignKey, UniqueConstraint, Index, JSON

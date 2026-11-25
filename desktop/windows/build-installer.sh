@@ -31,7 +31,7 @@ with ZipFile(sys.argv[1]) as archive:
         with archive.open(member) as source, (work / "payload" / name).open("xb") as dest:
             shutil.copyfileobj(source, dest)
         names.append(name)
-if "行序.exe" not in names or "WebView2Loader.dll" not in names:
+if "AGV海外项目管理.exe" not in names or "WebView2Loader.dll" not in names:
     raise SystemExit("Missing desktop executable or WebView2 loader")
 (work / "remove.nsh").write_text(''.join(f'Delete "$INSTDIR\\{name}"\n' for name in names), encoding="utf-8")
 PY

@@ -8,13 +8,14 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("行序")]
-[assembly: AssemblyProduct("行序桌面客户端")]
+[assembly: AssemblyTitle(Program.ProductName)]
+[assembly: AssemblyProduct(Program.ProductName)]
 [assembly: AssemblyVersion("4.0.0.0")]
 [assembly: AssemblyFileVersion("4.0.0.0")]
 
 internal static class Program
 {
+    internal const string ProductName = "AGV海外项目管理";
     internal static readonly Uri Home = new Uri("https://xingxu-v4.arrowwood.top:8773/");
     internal const string RuntimePage = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
@@ -49,8 +50,8 @@ internal static class Program
                 catch (WebView2RuntimeNotFoundException)
                 {
                     if (main.IsDisposed) return;
-                    if (MessageBox.Show(main, "请先安装 Microsoft Edge WebView2 Evergreen 运行时，然后重新打开行序。现在打开微软下载页吗？",
-                        "行序", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    if (MessageBox.Show(main, "请先安装 Microsoft Edge WebView2 Evergreen 运行时，然后重新打开客户端。现在打开微软下载页吗？",
+                        Program.ProductName, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     {
                         Process.Start(new ProcessStartInfo(RuntimePage) { UseShellExecute = true });
                     }
@@ -59,7 +60,7 @@ internal static class Program
                 catch (Exception error)
                 {
                     if (main.IsDisposed) return;
-                    MessageBox.Show(main, "行序启动失败。\n" + error.Message, "行序",
+                    MessageBox.Show(main, "客户端启动失败。\n" + error.Message, Program.ProductName,
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                     main.Close();
                 }
@@ -82,7 +83,7 @@ internal sealed class WorkspaceWindow : Form
 
     internal WorkspaceWindow()
     {
-        Text = "行序";
+        Text = Program.ProductName;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -140,7 +141,7 @@ internal sealed class WorkspaceWindow : Form
             forward.Enabled = core.CanGoForward;
         };
         core.DocumentTitleChanged += (sender, args) => Text = String.IsNullOrWhiteSpace(core.DocumentTitle)
-            ? "行序" : core.DocumentTitle;
+            ? Program.ProductName : core.DocumentTitle;
         core.NewWindowRequested += OpenPreview;
         core.WindowCloseRequested += (sender, args) => Close();
         home.Enabled = reload.Enabled = true;
@@ -168,7 +169,7 @@ internal sealed class WorkspaceWindow : Form
         {
             if (preview != null) preview.Dispose();
             if (!IsDisposed)
-                MessageBox.Show(this, "无法打开预览。\n" + error.Message, "行序", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "无法打开预览。\n" + error.Message, Program.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { deferral.Complete(); }
     }

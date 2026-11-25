@@ -1,3 +1,4 @@
+import { productName } from "../brand";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { LeftOutlined, RightOutlined } from "@ant-design/icons";
@@ -126,7 +127,7 @@ function Reader({ path }: { path: string }) {
   }, [path, attempt]);
   useEffect(() => {
     const previous = document.title;
-    document.title = data ? data.filename + " · 文件预览" : "文件预览 · 行序";
+    document.title = (data ? data.filename + " · " : "") + "文件预览 · " + productName;
     return () => { document.title = previous; };
   }, [data]);
   const original = "/api" + path;

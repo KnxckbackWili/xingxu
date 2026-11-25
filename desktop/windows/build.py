@@ -17,6 +17,7 @@ VERSION = "1.0.3351.48"
 PACKAGE = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{VERSION}/microsoft.web.webview2.{VERSION}.nupkg"
 # SHA-512 supplied by the NuGet registry for this stable Microsoft.Web.WebView2 SDK.
 PACKAGE_DIGEST = "ErHrn+LzurG3RdF8osvwEKYhrlrpBRcKR6U4bXKfQxIlDVpFS9RSrUp/Bae0Jiwmzq0G6e5EqfSgnBbPlFJulA=="
+EXECUTABLE = "AGV海外项目管理.exe"
 CORE = "Microsoft.Web.WebView2.Core.dll"
 FORMS = "Microsoft.Web.WebView2.WinForms.dll"
 
@@ -46,7 +47,7 @@ def build(output, cached_sdk):
         icon = staging / "app.ico"
         with Image.open(HERE.parents[1] / "frontend/public/xingxu-icon-512.png") as image:
             image.convert("RGBA").save(icon, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-        manifest = "行序.exe.manifest"
+        manifest = EXECUTABLE + ".manifest"
         shutil.copyfile(HERE / "application.manifest", staging / manifest)
         compiler = shutil.which("mcs")
         if compiler:
@@ -56,13 +57,13 @@ def build(output, cached_sdk):
             compiler = shutil.which("csc") or str(fallback)
             command = [compiler, "-nologo", "-utf8output", "-codepage:65001", "-win32manifest:" + manifest]
         command.extend(["-target:winexe", "-platform:x64", "-optimize+", "-win32icon:app.ico",
-                        "-out:行序.exe", "-reference:System.Windows.Forms.dll", "-reference:System.Drawing.dll",
+                        "-out:" + EXECUTABLE, "-reference:System.Windows.Forms.dll", "-reference:System.Drawing.dll",
                         "-reference:" + CORE, "-reference:" + FORMS, str(HERE / "Xingxu.cs")])
         subprocess.run(command, cwd=staging, check=True)
-        shutil.copyfile(HERE / "Xingxu.exe.config", staging / "行序.exe.config")
+        shutil.copyfile(HERE / "Xingxu.exe.config", staging / (EXECUTABLE + ".config"))
         archive = staging / "release.zip"
         with ZipFile(archive, "w", compression=ZIP_DEFLATED) as release:
-            for name in ("行序.exe", "行序.exe.config", manifest, *files.values()):
+            for name in (EXECUTABLE, EXECUTABLE + ".config", manifest, *files.values()):
                 release.write(staging / name, name)
         os.replace(archive, output)
     print(output)

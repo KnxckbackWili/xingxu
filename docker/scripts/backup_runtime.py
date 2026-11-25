@@ -612,7 +612,7 @@ def validate_archive(path, passphrase=None, *, allow_legacy=True, directory=None
                     raise BackupError("PostgreSQL 备份格式不正确")
                 return {**manifest, "database": database}
         except (tarfile.TarError, json.JSONDecodeError, UnicodeError):
-            raise BackupError("不是有效的行序系统备份包") from None
+            raise BackupError("请选择有效的「AGV海外项目管理」系统备份包") from None
 
 
 

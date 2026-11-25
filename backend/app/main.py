@@ -1,4 +1,4 @@
-"""行序 4.0 application and same-origin web entrypoint."""
+"""Application and same-origin web entrypoint."""
 from contextlib import asynccontextmanager
 from importlib import import_module
 from pathlib import Path
@@ -16,7 +16,7 @@ from app.middleware import TrustedHostsMiddleware,StaticAssetCompressionMiddlewa
 async def lifespan(app):
     config.validate_public_mode();validate_route_permissions(app);init_db()
     yield
-app=FastAPI(title='行序 · 项目工作台',version=config.APP_VERSION,lifespan=lifespan)
+app=FastAPI(title=config.APP_NAME,version=config.APP_VERSION,lifespan=lifespan)
 if config.CORS_ORIGINS:
     from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(CORSMiddleware,allow_origins=config.CORS_ORIGINS,allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
@@ -57,8 +57,8 @@ def health():
 web=Path('/app/frontend/dist')
 if not (web/'index.html').is_file():web=Path(__file__).resolve().parents[2]/'frontend/dist'
 windows_downloads = {
-    'setup.exe': ('行序-Windows-x64-安装程序.exe', 'application/octet-stream'),
-    'portable.zip': ('行序-Windows-x64.zip', 'application/zip'),
+    'setup.exe': (f'{config.APP_NAME}-Windows-x64-安装程序.exe', 'application/octet-stream'),
+    'portable.zip': (f'{config.APP_NAME}-Windows-x64.zip', 'application/zip'),
 }
 
 @app.api_route('/downloads/windows/{package:path}', methods=['GET', 'HEAD'], include_in_schema=False)
