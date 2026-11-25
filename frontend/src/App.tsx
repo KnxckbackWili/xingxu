@@ -39,6 +39,7 @@ import {
   EyeInvisibleOutlined,
   EyeOutlined,
   DownOutlined,
+  WindowsOutlined,
 } from "@ant-design/icons";
 import { api, post, put } from "./api/client";
 import type { User } from "./api/types";
@@ -137,6 +138,18 @@ export default function App() {
     </ConfigProvider>
   );
 }
+function WindowsDownloads() {
+  return (
+    <div className="windows-downloads" role="group" aria-label="Windows 客户端下载">
+      <span className="windows-downloads-title"><WindowsOutlined aria-hidden />Windows 客户端</span>
+      <div className="windows-downloads-links">
+        <a href="/downloads/windows/setup.exe" download aria-label="下载 Windows 64 位安装版">下载安装版</a>
+        <a href="/downloads/windows/portable.zip" download aria-label="下载 Windows 64 位免安装版">免安装版</a>
+      </div>
+    </div>
+  );
+}
+
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -212,6 +225,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
             </Button>
           </Form>
           <p className="login-help">需要账号或忘记密码？请联系系统管理员。</p>
+          <WindowsDownloads />
         </div>
       </section>
     </main>
@@ -286,6 +300,7 @@ function Shell({
           <span>{n.title}</span>
         </NavLink>
       ))}
+      <WindowsDownloads />
     </nav>
   );
   return (

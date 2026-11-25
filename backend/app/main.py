@@ -56,11 +56,27 @@ def health():
 
 web=Path('/app/frontend/dist')
 if not (web/'index.html').is_file():web=Path(__file__).resolve().parents[2]/'frontend/dist'
+windows_downloads = {
+    'setup.exe': ('行序-Windows-x64-安装程序.exe', 'application/octet-stream'),
+    'portable.zip': ('行序-Windows-x64.zip', 'application/zip'),
+}
+
+@app.api_route('/downloads/windows/{package:path}', methods=['GET', 'HEAD'], include_in_schema=False)
+def download_windows_client(package: str):
+    release = windows_downloads.get(package)
+    if release is None:
+        raise HTTPException(404, '客户端安装包不存在')
+    path = web / 'downloads' / 'windows' / package
+    if not path.is_file():
+        raise HTTPException(404, '客户端安装包不存在')
+    filename, media_type = release
+    return FileResponse(path, media_type=media_type, filename=filename, headers={'Cache-Control': 'public, no-cache'})
+
 if web.is_dir():
     if (web/'assets').is_dir():app.mount('/assets',StaticFiles(directory=web/'assets'),name='assets')
     @app.get('/{path:path}',include_in_schema=False)
     def spa(path:str):
-        if path.startswith(('api/','health/')):raise HTTPException(404,'接口不存在')
+        if path.startswith(('api/','health/','downloads/')):raise HTTPException(404,'接口不存在')
         target=(web/path).resolve()
         if target.is_relative_to(web.resolve()) and target.is_file():return FileResponse(target)
         return FileResponse(web/'index.html',headers={'Cache-Control':'no-store'})

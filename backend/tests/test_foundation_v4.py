@@ -383,3 +383,25 @@ def test_upload_rejects_chunked_oversize_before_end_of_stream(monkeypatch):
     asyncio.run(middleware(scope,receive,send))
     assert sent[0]['status']==413
     assert received < len(chunks) and received<=11
+
+
+def test_public_windows_downloads_serve_attachments_and_support_resume(monkeypatch):
+    from urllib.parse import unquote
+    from app import main
+    public = Path(__file__).resolve().parents[2] / 'frontend/public'
+    monkeypatch.setattr(main, 'web', public)
+    with TestClient(app) as visitor:
+        for package, filename, magic in [('setup.exe', '行序-Windows-x64-安装程序.exe', b'MZ'),
+                                         ('portable.zip', '行序-Windows-x64.zip', b'PK')]:
+            path = '/downloads/windows/' + package
+            expected = (public / 'downloads/windows' / package).read_bytes()
+            assert expected.startswith(magic)
+            result = visitor.get(path)
+            assert result.status_code == 200 and result.content == expected
+            assert unquote(result.headers['content-disposition']) == "attachment; filename*=utf-8''" + filename
+            head = visitor.head(path)
+            assert head.status_code == 200 and head.content == b''
+            assert int(head.headers['content-length']) == len(expected)
+            part = visitor.get(path, headers={'Range': 'bytes=0-1'})
+            assert part.status_code == 206 and part.content == magic
+        assert visitor.get('/downloads/windows/missing.zip').status_code == 404

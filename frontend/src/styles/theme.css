@@ -145,6 +145,45 @@ h3 {
 .nav-item:not(.active):hover {
   background: var(--agv-bg-subtle);
 }
+.windows-downloads {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--agv-text-secondary);
+  font-size: 13px;
+  border-top: 1px solid var(--agv-border-soft);
+}
+.windows-downloads-title,
+.windows-downloads-links,
+.windows-downloads-links a { display: inline-flex; align-items: center; }
+.windows-downloads-title { gap: 7px; font-weight: 600; white-space: nowrap; }
+.windows-downloads-links { gap: 14px; }
+.windows-downloads-links a {
+  min-height: 36px;
+  color: inherit;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.windows-downloads-links a:first-child { color: var(--agv-link); font-weight: 600; }
+.windows-downloads-links a:hover,
+.windows-downloads-links a:focus-visible { text-decoration: underline; }
+.workspace-nav .windows-downloads {
+  margin-top: 10px;
+  padding: 12px 12px 0;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.login-form .windows-downloads {
+  margin-top: 18px;
+  padding-top: 8px;
+  border-color: var(--agv-login-line);
+  color: var(--agv-login-muted);
+}
+.login-form .windows-downloads-links a:first-child { color: var(--agv-login-text); }
+@media (max-width: 700px) {
+  .windows-downloads-links a { min-height: 44px; }
+}
 .main-shell {
   margin-left: var(--sidebar-width);
   min-width: 0;
