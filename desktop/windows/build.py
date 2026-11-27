@@ -1,4 +1,4 @@
-"""Build the x64 Windows client with Mono or the Windows .NET Framework compiler."""
+"""Build the x64 Windows client with Mono's Roslyn csc or the Windows .NET Framework compiler."""
 import argparse
 import base64
 import hashlib
@@ -49,13 +49,15 @@ def build(output, cached_sdk):
             image.convert("RGBA").save(icon, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
         manifest = EXECUTABLE + ".manifest"
         shutil.copyfile(HERE / "application.manifest", staging / manifest)
-        compiler = shutil.which("mcs")
-        if compiler:
-            command = [compiler, "-sdk:4.8"]
-        else:
+        # Windows reads the executable's manifest before WinForms creates any windows.
+        compiler = shutil.which("csc")
+        if not compiler and os.name == "nt":
             fallback = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-            compiler = shutil.which("csc") or str(fallback)
-            command = [compiler, "-nologo", "-utf8output", "-codepage:65001", "-win32manifest:" + manifest]
+            if fallback.is_file():
+                compiler = str(fallback)
+        if not compiler:
+            raise RuntimeError("A csc compiler with -win32manifest support is required to build the desktop client")
+        command = [compiler, "-nologo", "-utf8output", "-codepage:65001", "-win32manifest:" + manifest]
         command.extend(["-target:winexe", "-platform:x64", "-optimize+", "-win32icon:app.ico",
                         "-out:" + EXECUTABLE, "-reference:System.Windows.Forms.dll", "-reference:System.Drawing.dll",
                         "-reference:" + CORE, "-reference:" + FORMS, str(HERE / "Xingxu.cs")])

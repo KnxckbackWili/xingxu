@@ -10,10 +10,10 @@
 
 Windows 10/11 x64 用户可以运行中文安装程序，也可以将便携 ZIP 完整解压后打开「AGV海外项目管理.exe」。客户端连接正式站，使用现有团队账号登录。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Evergreen 运行时，缺少 WebView2 时客户端会提示打开微软下载页。
 
-在仓库根目录使用 Python 3、Pillow、Mono 和 NSIS 3 构建 Windows 包。
+在仓库根目录使用 Python 3、Pillow、带 Roslyn `csc` 的 Mono 和 NSIS 3 构建 Windows 包。
 
 ```sh
-out="../deliveries/AGV海外项目管理桌面客户端-4.0.0"
+out="../deliveries/AGV海外项目管理桌面客户端-4.0.1"
 python3 desktop/windows/build.py "$out/AGV海外项目管理-Windows-x64.zip"
 desktop/windows/build-installer.sh "$out/AGV海外项目管理-Windows-x64.zip" "$out/AGV海外项目管理-Windows-x64-安装程序.exe"
 install -m 644 "$out/AGV海外项目管理-Windows-x64-安装程序.exe" frontend/public/downloads/windows/setup.exe

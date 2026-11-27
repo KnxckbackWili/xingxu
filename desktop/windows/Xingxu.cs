@@ -10,8 +10,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle(Program.ProductName)]
 [assembly: AssemblyProduct(Program.ProductName)]
-[assembly: AssemblyVersion("4.0.0.0")]
-[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.0.1.0")]
+[assembly: AssemblyFileVersion("4.0.1.0")]
 
 internal static class Program
 {
@@ -31,9 +31,9 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
         using (var main = new WorkspaceWindow())
         {
             main.Shown += async (sender, args) =>
@@ -73,13 +73,7 @@ internal static class Program
 internal sealed class WorkspaceWindow : Form
 {
     private readonly WebView2 browser = new WebView2();
-    private readonly ToolStripButton back = new ToolStripButton("返回");
-    private readonly ToolStripButton forward = new ToolStripButton("前进");
-    private readonly ToolStripButton reload = new ToolStripButton("刷新");
-    private readonly ToolStripButton home = new ToolStripButton("项目总览");
-    private readonly ToolStripLabel message = new ToolStripLabel("正在启动…");
     private CoreWebView2Environment environment;
-    private string retryAddress;
 
     internal WorkspaceWindow()
     {
@@ -89,20 +83,8 @@ internal sealed class WorkspaceWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Size = new Size(1280, 850);
         MinimumSize = new Size(560, 420);
-        var tools = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
-        tools.Items.AddRange(new ToolStripItem[] { back, forward, reload, home, new ToolStripSeparator(), message });
         browser.Dock = DockStyle.Fill;
         Controls.Add(browser);
-        Controls.Add(tools);
-        back.Enabled = forward.Enabled = reload.Enabled = home.Enabled = false;
-        back.Click += (sender, args) => { if (browser.CanGoBack) browser.GoBack(); };
-        forward.Click += (sender, args) => { if (browser.CanGoForward) browser.GoForward(); };
-        reload.Click += (sender, args) =>
-        {
-            if (retryAddress == null) browser.Reload();
-            else browser.CoreWebView2.Navigate(retryAddress);
-        };
-        home.Click += (sender, args) => NavigateHome();
     }
 
     internal async Task AttachAsync(CoreWebView2Environment shared)
@@ -115,36 +97,12 @@ internal sealed class WorkspaceWindow : Form
         core.Settings.IsWebMessageEnabled = false;
         core.NavigationStarting += (sender, args) =>
         {
-            if (!Program.IsWorkspaceUrl(args.Uri))
-            {
-                args.Cancel = true;
-                return;
-            }
-            retryAddress = args.Uri;
-            message.Text = "正在加载…";
-        };
-        core.NavigationCompleted += (sender, args) =>
-        {
-            if (args.IsSuccess)
-            {
-                retryAddress = null;
-                message.Text = "";
-            }
-            else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-            {
-                message.Text = "加载失败，请检查网络后点击刷新。";
-            }
-        };
-        core.HistoryChanged += (sender, args) =>
-        {
-            back.Enabled = core.CanGoBack;
-            forward.Enabled = core.CanGoForward;
+            if (!Program.IsWorkspaceUrl(args.Uri)) args.Cancel = true;
         };
         core.DocumentTitleChanged += (sender, args) => Text = String.IsNullOrWhiteSpace(core.DocumentTitle)
             ? Program.ProductName : core.DocumentTitle;
         core.NewWindowRequested += OpenPreview;
         core.WindowCloseRequested += (sender, args) => Close();
-        home.Enabled = reload.Enabled = true;
     }
 
     internal void NavigateHome()

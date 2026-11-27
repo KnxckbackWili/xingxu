@@ -3,7 +3,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 !define PRODUCT "AGV海外项目管理"
-!define VERSION "4.0.0"
+!define VERSION "4.0.1"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\XingxuDesktop"
 
 Name "${PRODUCT}"
@@ -12,7 +12,7 @@ InstallDir "$LOCALAPPDATA\Programs\Xingxu"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-VIProductVersion "4.0.0.0"
+VIProductVersion "4.0.1.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${PRODUCT}桌面客户端安装程序"
