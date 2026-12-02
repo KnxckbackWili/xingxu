@@ -600,9 +600,7 @@ export default function ProjectPage({ user }: { user: User }) {
           onDelete={row => del("documents", row)}
           onRefresh={() => refresh(true)}
         />}
-        {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} onRefresh={() => refresh(true)}
-          listTools={<Toolbar only={only} setOnly={setOnly} onlyLabel="只看待到货"
-            exportPath={`${base}/export.xlsx?kind=items`} importPath={`${base}/import/items`} onRefresh={() => void refresh(true)} />} />}
+        {kind === "items" && <SiteItems snapshot={d} projectId={id} only={only} setOnly={setOnly} onRefresh={() => refresh(true)} />}
       </section>
       <div className="page-footnote">
         <span className="sync-dot" />

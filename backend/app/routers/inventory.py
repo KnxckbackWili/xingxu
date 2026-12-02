@@ -1,7 +1,9 @@
 """Site item receipts, loans and destinations with an append-only stock ledger."""
 from datetime import date
 from decimal import Decimal
+from itertools import batched
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,8 +13,8 @@ from app.config import TIMEZONE
 from app.db import get_db
 from app.deps import get_current_user, permission, recheck_user
 from app.models import Item, ItemMovement, User
-from app.records import add_log, client_id, commit, project_or_404, serialize, touch_project
-from app.services.excel_io import workbook_bytes
+from app.records import add_log, client_id, commit, json_value, project_or_404, serialize, touch_project
+from app.services.excel_io import MAX_EXCEL_ROWS, workbook_bytes
 from app.time_utils import today_in, utcnow
 from app.routers.excel import xlsx_response
 
@@ -21,6 +23,48 @@ MOVEMENT_LABELS = {'receive': '入库', 'borrow': '借出', 'return': '归还', 
                    'transfer': '转移', 'consume': '消耗', 'return_owner': '退还', 'adjust': '盘点调整'}
 LIMIT = Decimal('1000000000')
 EPSILON = Decimal('0.000000001')
+
+
+class ItemSelection(BaseModel, extra='forbid'):
+    id: UUID
+    updated_at: str = Field(min_length=1, max_length=40)
+
+
+class ItemDeleteBatch(BaseModel, extra='forbid'):
+    items: list[ItemSelection] = Field(min_length=1, max_length=MAX_EXCEL_ROWS)
+
+
+@router.post('/projects/{project_id}/items/batch-delete')
+@permission('authenticated')
+def delete_items(project_id: str, body: ItemDeleteBatch,
+                 db: Session = Depends(get_db), user=Depends(get_current_user)):
+    project = project_or_404(db, project_id, lock=True)
+    recheck_user(db, user)
+    versions = {str(item.id): item.updated_at for item in body.items}
+    if len(versions) != len(body.items):
+        raise HTTPException(422, '所选物品不能重复')
+    active = []
+    has_movements = db.query(ItemMovement.id).filter(ItemMovement.item_id == Item.id).exists()
+    for ids in batched(versions, 500):
+        rows = db.query(Item, has_movements).filter(Item.project_id == project_id, Item.id.in_(ids)).all()
+        if len(rows) != len(ids):
+            raise HTTPException(404, '所选物品中有记录不存在或不属于本项目，请刷新后重新选择')
+        for row, has_history in rows:
+            if row.deleted_at:
+                continue
+            if has_history:
+                raise HTTPException(409, f'「{row.name}」已有流转记录，请取消勾选后再批量删除')
+            if json_value(row.updated_at) != versions[row.id]:
+                raise HTTPException(409, f'「{row.name}」已发生变化，请重新核对要删除的物品')
+            active.append(row)
+    if active:
+        deleted_at = utcnow()
+        for row in active:
+            row.deleted_at = deleted_at
+            add_log(db, user, project_id, 'items', row, 'delete')
+        touch_project(db, project)
+    commit(db)
+    return {'affected': len(active), 'rev': project.rev}
 
 
 class MovementBody(BaseModel):

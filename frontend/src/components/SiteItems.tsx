@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { Alert, Button, Drawer, Empty, Input, InputNumber, Modal, Segmented, Select, Switch, Tag, message } from "antd";
 import { DownloadOutlined, HistoryOutlined, PlusOutlined } from "@ant-design/icons";
 import { download, patch, post, put, remove } from "../api/client";
@@ -6,6 +6,7 @@ import { dateText, uuid, type Row, type Snapshot } from "../api/types";
 import EditableGrid, { EditableCell, type Column } from "./EditableGrid";
 import { CheckButton } from "./Shared";
 import Person from "./Person";
+import ItemLedgerTools from "./ItemLedgerTools";
 import "./SiteItems.css";
 
 const movementLabels: Record<string, string> = {
@@ -31,10 +32,10 @@ type Props = {
   projectId: string;
   onRefresh: () => Promise<unknown>;
   only?: boolean;
-  listTools?: ReactNode;
+  setOnly: (value: boolean) => void;
 };
 
-export default function SiteItems({ snapshot, projectId, onRefresh, only = false, listTools }: Props) {
+export default function SiteItems({ snapshot, projectId, onRefresh, only = false, setOnly }: Props) {
   const [view, setView] = useState<string>("items");
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<Draft>();
@@ -46,6 +47,7 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
   const base = `/projects/${projectId}`;
   const items = snapshot.items;
   const movements = snapshot.item_movements || [];
+  const visibleItems = items.filter(row => !only || !row.arrived);
   const selected = items.find((item) => item.id === selectedId);
   const activeItem = items.find((item) => item.id === draft?.item_id);
   const loans = (itemId: string) => movements.filter((row) => row.item_id === itemId && row.movement_type === "borrow" && row.outstanding_quantity > 0);
@@ -150,8 +152,9 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
       {view === "history" && <Button icon={<DownloadOutlined aria-hidden />} onClick={() => download(`${base}/item-movements/export.xlsx`)}>导出流转记录</Button>}
     </div>
     {view === "items" ? <>
-      {listTools}
-      <EditableGrid rows={items.filter((row) => !only || !row.arrived)} columns={columns} onSave={save} onAdd={add} onDelete={deleteItem} onReorder={(from, to) => void reorder(from, to)}
+      <ItemLedgerTools key={projectId} projectId={projectId} items={items} visibleItems={visibleItems} movements={movements}
+        only={only} setOnly={setOnly} onRefresh={onRefresh} />
+      <EditableGrid rows={visibleItems} columns={columns} onSave={save} onAdd={add} onDelete={deleteItem} onReorder={(from, to) => void reorder(from, to)}
         empty={only ? "没有待到货物品" : "尚未登记现场物品"} addPlaceholder="输入物品名称，按回车添加" />
     </> : <>
       <div className="site-movement-filters"><Input.Search aria-label="搜索物品流转" placeholder="搜索物品、去向、经手人" value={query} onChange={(event) => setQuery(event.target.value)} allowClear /><Select aria-label="按物品筛选" placeholder="全部物品" allowClear value={filterItem} onChange={setFilterItem} options={items.map((item) => ({ value: item.id, label: item.name }))} /><Select aria-label="按流转类型筛选" placeholder="全部类型" allowClear value={filterType} onChange={setFilterType} options={movementOptions} /><label className="site-outstanding-switch"><Switch checked={outstandingOnly} onChange={setOutstandingOnly} />只看借出未还</label></div>

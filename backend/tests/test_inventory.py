@@ -205,3 +205,28 @@ def test_concurrent_withdrawals_and_returns_cannot_spend_the_same_balance(client
         results = list(pool.map(give_back, [client, employee_client]))
     assert sorted(response.status_code for response in results) == [201, 422]
     assert stock(client, pid) == (1, 0)
+
+
+def test_bulk_delete_validates_every_item_before_writing(client):
+    pid, first = setup_item(client)
+    other = client.post(f'/api/projects/{pid}/items', json={'name': '电池'}).json()
+    def selection(item):
+        return {'id': item['id'], 'updated_at': item['updated_at']}
+    first_row = next(row for row in snapshot(client, pid)['items'] if row['id'] == first)
+    selected = [selection(first_row), selection(other)]
+    url = f'/api/projects/{pid}/items/batch-delete'
+    assert client.post(url, json={'items': []}).status_code == 422
+    assert client.post(url, json={'items': selected + selected}).status_code == 422
+    foreign_project, _ = setup_item(client)
+    foreign = selection(snapshot(client, foreign_project)['items'][0])
+    assert client.post(url, json={'items': selected + [foreign]}).status_code == 404
+    patch = {'note': {'from': '', 'to': '已核对型号'}}
+    assert client.patch(f'/api/projects/{pid}/items/{other["id"]}', json=patch).status_code == 200
+    before = snapshot(client, pid)
+    assert client.post(url, json={'items': selected}).status_code == 409
+    assert record(client, pid, other['id'], 'receive', 2).status_code == 201
+    with_stock = snapshot(client, pid)
+    response = client.post(url, json={'items': [selection(row) for row in with_stock['items']]})
+    assert response.status_code == 409 and '流转' in response.json()['detail']
+    assert snapshot(client, pid)['rev'] == with_stock['rev'] == before['rev'] + 1
+    assert len(snapshot(client, pid)['items']) == 2

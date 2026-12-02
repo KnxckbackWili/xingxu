@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import get_current_user, permission, recheck_user
 from app.models import Vehicle, VehicleRecord, VehicleType, WorkItem, Document, Item, Issue, File, User, ProjectStep, VehicleMark
-from app.records import project_or_404, touch_project, serialize, add_log, commit, validate_values
+from app.records import project_or_404, touch_project, serialize, add_log, commit, validate_values, json_value
 from app.services.excel_io import (SCHEMAS, SHEET_NAMES, LIFECYCLE, MAX_EXCEL_BYTES, read_rows,
                                     parse_bool, parse_date, workbook_bytes)
 from app.services.upload_safety import read_upload_limited
@@ -194,6 +194,7 @@ async def import_project(pid: str, kind: str, preview: bool = True, add_models: 
         return result
     if result["errors"]:
         raise HTTPException(422, {"message": "请先修正有问题的行，未写入任何数据", **result})
+    created_items = []
     for action, record_kind, rid, values in actions:
         cls = VehicleRecord if record_kind == "vehicle-records" else MODELS[record_kind]
         row = db.get(cls, rid) if action == "update" else cls(id=rid, created_by=user.id, **({} if record_kind == "vehicle-records" else {"project_id": pid}))
@@ -215,6 +216,8 @@ async def import_project(pid: str, kind: str, preview: bool = True, add_models: 
             sync_vehicle_documents(db, project, row, user)
         if action == "create":
             add_log(db, user, pid, record_kind, row, "import", new=serialize(row))
+            if record_kind == "items":
+                created_items.append(row)
     if add_models:
         for name in result["unknown_models"]:
             previous = db.query(VehicleType).filter_by(name=name).first()
@@ -228,5 +231,8 @@ async def import_project(pid: str, kind: str, preview: bool = True, add_models: 
             add_log(db, user, None, "vehicle-types", model, "import")
     if actions:
         touch_project(db, project)
+    if kind == "items":
+        # A duplicate name later in this file may have updated the newly created item.
+        result["created_items"] = [{"id": item.id, "updated_at": json_value(item.updated_at)} for item in created_items]
     commit(db)
     return {**result, "imported": True}

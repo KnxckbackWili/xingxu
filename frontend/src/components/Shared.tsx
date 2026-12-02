@@ -125,6 +125,9 @@ export function CheckButton({
     </Tooltip>
   );
 }
+export type ExcelImportResult = {
+  created_items?: { id: string; updated_at: string }[];
+};
 export function Toolbar({
   only,
   onlyLabel = "只看没做的",
@@ -133,14 +136,16 @@ export function Toolbar({
   importPath,
   onRefresh,
   filters,
+  actions,
 }: {
   only: boolean;
   onlyLabel?: string;
   setOnly: (v: boolean) => void;
   exportPath: string;
   importPath?: string;
-  onRefresh: () => void;
+  onRefresh: (result: ExcelImportResult, filename: string) => void;
   filters?: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
     <div className="tab-toolbar">
@@ -170,6 +175,7 @@ export function Toolbar({
         >
           导出 Excel
         </Button>
+        {actions}
       </div>
     </div>
   );
@@ -180,7 +186,7 @@ export function ImportExcel({
   label = "导入 Excel",
 }: {
   path: string;
-  onDone: () => void;
+  onDone: (result: ExcelImportResult, filename: string) => void;
   label?: string;
 }) {
   const [file, setFile] = useState<File>(),
@@ -203,7 +209,7 @@ export function ImportExcel({
         message.success("导入完成");
         setFile(undefined);
         setPreview(undefined);
-        onDone();
+        onDone(result, file.name);
       } else setPreview(result);
     } catch (e) {
       setError((e as Error).message);

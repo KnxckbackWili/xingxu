@@ -15,6 +15,7 @@
 |`POST …/{rid}/restore`、`PUT …/{kind}/order`|30天内恢复、按UUID列表排序|
 |`PUT /projects/{id}/vehicles/{vid}/steps/{sid}`|`{done: true/false}`设定环节|
 |`PUT /projects/{id}/vehicles/batch-model`|统一设置选中车辆的车型，请求传入 `model` 和 `vehicles: [{id, from}]`，返回实际变更的台数 `affected` 及项目修订号 `rev`|
+|`POST /projects/{id}/items/batch-delete`|批量软删除选中的物品，请求传入 `items: [{id, updated_at}]`，返回实际删除数 `affected` 和项目修订号 `rev`|
 |`PUT /projects/{id}/steps/{sid}/all`|整列设定环节|
 |`GET/POST /templates`、`GET/PATCH/DELETE /templates/{id}`|模板、分类与事务|
 |`POST /templates/{id}/copy`、`…/rows`|复制模板、编辑模板行|
@@ -54,6 +55,8 @@
 `GET /projects/{id}/export.xlsx` 导出车辆、车辆记录、工作、问题、资料、物品六张表；项目已有进退场批次时，再追加下文说明的四张进退场表。`?kind=vehicles|vehicle-records|work|issues|documents|items` 导出单页签；车辆额外包含每个环节的完成状态、操作者和时间。资料表导出文件名，原始文件仍通过下载接口取得。
 
 车辆、工作、资料和物品支持 `POST /projects/{id}/import/{kind}?preview=1`，multipart上传.xlsx。预览返回新增、更新、错误行、未知车型、数据样例和修订号。确认后重传同一文件，使用 `preview=0&expected_rev=<修订号>`；项目已经变化时要求重新预览。任何错误行使整批拒绝，成功时同一事务保存。可选 `add_models=true` 将未知车型加入车型库。
+
+物品导入确认成功后，`created_items` 列出本次新建物品的 `id` 和 `updated_at`，可直接用于批量删除。清理更早的导入时，可在物品台账勾选需要移除的行。每次最多 5000 件。提交时若有物品版本变化或已产生流转记录，整批停止。删除成功后可在操作记录中逐条恢复，保留期为 30 天。
 
 普通导入按车辆编号或清单名称匹配，工作使用阶段和名称联合匹配。表头按中文名称或字段名识别；更新只涉及文件出现的栏目。Excel限制10MB、每张表5000行及解压大小。公式单元格拒绝导入，导出所有单元格显式设为文本，防止用户内容成为公式。
 

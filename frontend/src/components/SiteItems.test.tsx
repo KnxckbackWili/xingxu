@@ -20,11 +20,11 @@ beforeEach(() => Object.defineProperty(navigator, "onLine", { configurable: true
 afterEach(() => vi.clearAllMocks());
 
 it("物品台账和流转记录分别显示对应工具", () => {
-  render(<SiteItems snapshot={base} projectId="p1" onRefresh={vi.fn()} listTools={<button>只看待到货</button>} />);
-  expect(screen.getByRole("button", {name: "只看待到货"})).toBeVisible();
+  render(<SiteItems snapshot={base} projectId="p1" setOnly={vi.fn()} onRefresh={vi.fn()} />);
+  expect(screen.getByRole("switch", {name: "只看待到货"})).toBeVisible();
   expect(screen.queryByRole("button", {name: "导出流转记录"})).toBeNull();
   fireEvent.click(screen.getByRole("radio", {name: "流转记录"}));
-  expect(screen.queryByRole("button", {name: "只看待到货"})).toBeNull();
+  expect(screen.queryByRole("switch", {name: "只看待到货"})).toBeNull();
   expect(screen.getByRole("button", {name: "导出流转记录"})).toBeVisible();
   expect(screen.getByText("只看借出未还")).toBeVisible();
 });
@@ -32,12 +32,12 @@ it("物品台账和流转记录分别显示对应工具", () => {
 it("归还关联指定借出，轮询不会覆盖草稿，失败重试复用流水编号", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
   vi.mocked(post).mockRejectedValueOnce(new Error("网络暂时不可用")).mockResolvedValueOnce({ accepted: true });
-  const { rerender } = render(<SiteItems snapshot={base} projectId="p1" onRefresh={refresh} />);
+  const { rerender } = render(<SiteItems snapshot={base} projectId="p1" setOnly={vi.fn()} onRefresh={refresh} />);
   fireEvent.click(screen.getAllByRole("button", { name: /流转记录/ })[1]);
   fireEvent.click(await screen.findByRole("button", { name: "登记归还" }));
   fireEvent.change(screen.getByRole("spinbutton", { name: "流转数量" }), { target: { value: "2" } });
   fireEvent.change(screen.getByRole("textbox", { name: "流转备注" }), { target: { value: "先归还一半" } });
-  rerender(<SiteItems snapshot={{ ...base, rev: 2, items: [{ ...base.items[0], stock_quantity: 7 }] }} projectId="p1" onRefresh={refresh} />);
+  rerender(<SiteItems snapshot={{ ...base, rev: 2, items: [{ ...base.items[0], stock_quantity: 7 }] }} projectId="p1" setOnly={vi.fn()} onRefresh={refresh} />);
   expect(screen.getByRole("spinbutton", { name: "流转数量" })).toHaveValue("2");
   expect(screen.getByRole("textbox", { name: "流转备注" })).toHaveValue("先归还一半");
   fireEvent.click(screen.getByRole("button", { name: /保存流转记录/ }));
@@ -60,7 +60,7 @@ it("归还关联指定借出，轮询不会覆盖草稿，失败重试复用流�
 });
 
 it("断网时保留流转填写内容，不发出库存写入", async () => {
-  render(<SiteItems snapshot={base} projectId="p1" onRefresh={vi.fn()} />);
+  render(<SiteItems snapshot={base} projectId="p1" setOnly={vi.fn()} onRefresh={vi.fn()} />);
   fireEvent.click(screen.getAllByRole("button", { name: /流转记录/ })[1]);
   fireEvent.click(await screen.findByRole("button", { name: "登记归还" }));
   fireEvent.change(screen.getByRole("textbox", { name: "流转备注" }), { target: { value: "归还到库房" } });

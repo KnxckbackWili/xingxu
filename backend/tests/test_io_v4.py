@@ -208,3 +208,28 @@ def test_export_includes_vehicle_progress_and_operator(client, pid):
     assert cells['安装 · 已做'] == '是'
     assert cells['安装 · 操作者'] == '管理员'
     assert cells['安装 · 操作时间'].endswith('Z')
+
+
+def test_delete_items_created_by_one_excel_import(client, employee_client, pid):
+    existing = add(client, pid, 'items', name='已有工具', quantity=1)
+    rows = [{'name': '已有工具', 'quantity': 3}, {'name': '螺丝', 'quantity': 2},
+            {'name': '螺丝', 'quantity': 4}, {'name': '手套', 'quantity': 1}]
+    preview = checked(excel(employee_client, pid, 'items', rows))
+    assert preview['creates'] == 2 and 'created_items' not in preview
+    result = checked(excel(employee_client, pid, 'items', rows, preview=False, expected_rev=preview['rev']))
+    snap = checked(client.get(f'/api/projects/{pid}'))
+    created = result['created_items']
+    assert {item['id']: item['updated_at'] for item in created} == {
+        item['id']: item['updated_at'] for item in snap['items'] if item['id'] != existing['id']}
+    url = f'/api/projects/{pid}/items/batch-delete'
+    response = checked(employee_client.post(url, json={'items': created}))
+    assert response == {'affected': 2, 'rev': snap['rev'] + 1}
+    assert checked(employee_client.post(url, json={'items': created})) == {'affected': 0, 'rev': response['rev']}
+    remaining = checked(client.get(f'/api/projects/{pid}'))['items']
+    assert [(item['id'], item['quantity']) for item in remaining] == [(existing['id'], 3)]
+    history = checked(client.get('/api/history', params={'project_id': pid}))
+    assert {entry['row_id'] for entry in history if entry['action'] == 'delete' and entry['kind'] == 'items'} == {
+        item['id'] for item in created}
+    restored = checked(employee_client.post(f'/api/projects/{pid}/items/{created[0]["id"]}/restore'))
+    assert restored['name'] == '螺丝' and restored['quantity'] == 4
+    assert employee_client.post(url, json={'items': created}).status_code == 409
