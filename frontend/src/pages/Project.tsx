@@ -59,7 +59,7 @@ import Person from "../components/Person";
 import { IssuePartyFilter, matchesIssueParty } from "../components/IssuePartyFilter";
 import RequirementDetails from "../components/RequirementDetails";
 import ProjectDocuments from "../components/ProjectDocuments";
-import SiteItems from "../components/SiteItems";
+import SiteItems, { saveItemArrival } from "../components/SiteItems";
 import ProjectOutline from "../components/ProjectOutline";
 import SiteVisits from "../components/SiteVisits";
 import VehicleVisitLinks from "../components/VehicleVisitLinks";
@@ -165,7 +165,8 @@ export default function ProjectPage({ user }: { user: User }) {
   };
   const save = async (k: string, row: Row, key: string, from: any, to: any) => {
     if (key === "vehicle_id" && to === "") to = null;
-    await patch(`${base}/${k}/${row.id}`, { [key]: { from, to } });
+    if (k === "items" && key === "arrived") await saveItemArrival(id, row, from, to);
+    else await patch(`${base}/${k}/${row.id}`, { [key]: { from, to } });
     await refresh(true);
   };
   const add = async (k: string, values: any, newId?: string) => {

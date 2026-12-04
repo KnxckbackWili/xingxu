@@ -233,3 +233,43 @@ def test_delete_items_created_by_one_excel_import(client, employee_client, pid):
     restored = checked(employee_client.post(f'/api/projects/{pid}/items/{created[0]["id"]}/restore'))
     assert restored['name'] == '螺丝' and restored['quantity'] == 4
     assert employee_client.post(url, json={'items': created}).status_code == 409
+
+
+def test_items_excel_final_arrival_and_undo(client, pid):
+    existing = add(client, pid, 'items', name='原有物品', quantity=2)
+    rows = [
+        {'name': '原有物品', 'quantity': 2, 'arrived': True},
+        {'name': '米尺', 'quantity': 8, 'arrived': True},
+        {'name': '米尺', 'quantity': 3.5, 'arrived': True},
+        {'name': '螺丝', 'quantity': 10, 'arrived': True},
+        {'name': '螺丝', 'quantity': 10, 'arrived': False},
+    ]
+    url = f'/api/projects/{pid}'
+    original = checked(client.get(url))
+    preview = checked(excel(client, pid, 'items', rows))
+    assert checked(client.get(url)) == original
+    result = checked(excel(client, pid, 'items', rows, preview=False, expected_rev=preview['rev']))
+    snap = checked(client.get(url))
+    assert {r['name']: r['stock_quantity'] for r in snap['items']} == {'原有物品': 2, '米尺': 3.5, '螺丝': 0}
+    assert {r['item_id']: r['quantity'] for r in snap['item_movements']} == {
+        r['id']: r['quantity'] for r in snap['items'] if r['arrived']}
+    verified = [{'name': row['name'], 'quantity': row['quantity'], 'arrived': row['arrived']} for row in snap['items']]
+    checked(excel(client, pid, 'items', verified, preview=False))
+    repeated = checked(client.get(url))
+    for field in ('items', 'item_movements', 'rev'):
+        assert repeated[field] == snap[field]
+
+    assert checked(client.post(url + '/items/batch-delete', json={'items': result['created_items']}))['affected'] == 2
+    remaining = checked(client.get(url))
+    assert [r['id'] for r in remaining['items']] == [existing['id']]
+    tape = next(r for r in snap['items'] if r['name'] == '米尺')
+    checked(client.post(url + f'/items/{tape["id"]}/restore'))
+    restored = checked(client.get(url))
+    assert [r['id'] for r in restored['item_movements']] == [r['id'] for r in snap['item_movements']]
+    checked(client.post(url + f'/items/{tape["id"]}/movements', json={
+        'movement_type': 'borrow', 'quantity': 1, 'handler': '现场同事', 'to_location': '一号工位',
+    }), 201)
+    current = next(r for r in checked(client.get(url))['items'] if r['id'] == tape['id'])
+    assert client.post(url + '/items/batch-delete', json={
+        'items': [{'id': current['id'], 'updated_at': current['updated_at']}],
+    }).status_code == 409

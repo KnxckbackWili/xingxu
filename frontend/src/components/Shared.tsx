@@ -268,6 +268,7 @@ export function ImportExcel({
                 </span>
               )}
             </div>
+            {path.endsWith("/import/items") && <p className="muted">本次新标记为已到的物品，会按需求数量补足入库。</p>}
             {preview.unknown_models?.length > 0 && (
               <Checkbox
                 checked={models}

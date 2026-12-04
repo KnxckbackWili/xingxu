@@ -72,13 +72,15 @@ it("断网时保留流转填写内容，不发出库存写入", async () => {
   expect(screen.getByRole("textbox", { name: "流转备注" })).toHaveValue("归还到库房");
 });
 
-it("勾选已到只记录状态，库存可直接填写小数，借出数量另行显示", async () => {
+it("勾选到齐显示服务端本次入库数，手动盘点与借出继续独立", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
   const props = { projectId: "p1", setOnly: vi.fn(), onRefresh: refresh };
   const { rerender } = render(<SiteItems {...props} snapshot={{ ...base, items: [{ ...base.items[0], arrived: false }] }} />);
+  vi.mocked(patch).mockResolvedValueOnce({ arrival_received_quantity: 2, stock_quantity: 6, unit: "件" });
   fireEvent.click(screen.getAllByRole("button", {name: "工具箱 已到"})[0]);
   await waitFor(() => expect(patch).toHaveBeenCalledWith("/projects/p1/items/i1", { arrived: { from: false, to: true } }));
   expect(post).not.toHaveBeenCalled();
+  expect(await screen.findByText("工具箱已到齐，本次入库 2 件")).toBeVisible();
   rerender(<SiteItems {...props} snapshot={base} />);
   expect(screen.getAllByText("借出未还 4 件")[0]).toBeVisible();
   fireEvent.click(screen.getAllByRole("button", { name: "编辑工具箱现场库存" })[0]);

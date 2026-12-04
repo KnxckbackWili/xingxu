@@ -22,9 +22,12 @@ type Props = {
 export default function ItemLedgerTools({ projectId, items, visibleItems, movements, only, setOnly, onRefresh }: Props) {
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [choices, setChoices] = useState<Choices>();
+  const [arrivalBatch, setArrivalBatch] = useState<Row[]>();
   const base = `/projects/${projectId}`;
   const byId = new Map(items.map(row => [row.id, row]));
-  const withHistory = new Set(movements.map(row => row.item_id as string));
+  const withHistory = new Set(movements.filter(row => row.movement_type !== "arrival_receipt").map(row => row.item_id as string));
+  const withAnyMovement = new Set(movements.map(row => row.item_id));
+  const missingReceipts = items.filter(row => row.arrived && row.quantity > 0 && !row.stock_quantity && !row.borrowed_quantity && !withAnyMovement.has(row.id));
   const importedRows: Row[] = [];
   for (const saved of receipt?.created || []) {
     const row = byId.get(saved.id);
@@ -37,7 +40,11 @@ export default function ItemLedgerTools({ projectId, items, visibleItems, moveme
   return <>
     <Toolbar only={only} setOnly={setOnly} onlyLabel="只看待到货" exportPath={`${base}/export.xlsx?kind=items`}
       importPath={`${base}/import/items`} onRefresh={imported}
-      actions={<Button icon={<DeleteOutlined aria-hidden />} disabled={!visibleItems.length} onClick={() => setChoices({ rows: visibleItems })}>批量删除</Button>} />
+      actions={<>
+        {missingReceipts.length > 0 && <Button onClick={() => setArrivalBatch(missingReceipts.slice(0, batchLimit))}>已到物品补入库（{missingReceipts.length} 项）</Button>}
+        <Button icon={<DeleteOutlined aria-hidden />} disabled={!visibleItems.length} onClick={() => setChoices({ rows: visibleItems })}>批量删除</Button>
+      </>} />
+    {arrivalBatch && <ArrivalReceiptDialog rows={arrivalBatch} base={base} onClose={() => setArrivalBatch(undefined)} onRefresh={onRefresh} />}
     {receipt && importedRows.length > 0 && <div className="item-import-receipt">
       <span><b>{receipt.filename}</b> · 新增 {receipt.created.length} 项</span>
       <Button onClick={() => setChoices({ rows: importedRows, receipt })}>移除本次新增</Button>
@@ -49,6 +56,61 @@ export default function ItemLedgerTools({ projectId, items, visibleItems, moveme
         void onRefresh();
       }} />}
   </>;
+}
+
+function ArrivalReceiptDialog({ rows, base, onClose, onRefresh }: {
+  rows: Row[]; base: string; onClose: () => void; onRefresh: Props["onRefresh"];
+}) {
+  const [selected, setSelected] = useState(() => new Set(rows.map(row => row.id)));
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const confirm = async () => {
+    if (lock.current || !selected.size) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await post(`${base}/items/batch-arrival-receipt`, {
+        items: rows.filter(row => selected.has(row.id)).map(({ id, updated_at }) => ({ id, updated_at })),
+      });
+      message.success(`本次已为 ${result.affected} 项物品补登入库`);
+      onClose();
+      void onRefresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  return <Modal open title="已到物品补入库" okText={`确认入库 ${selected.size} 项`} cancelText="取消"
+    onOk={() => void confirm()} confirmLoading={busy} okButtonProps={{ disabled: !selected.size || busy }}
+    onCancel={() => { if (!lock.current) onClose(); }} cancelButtonProps={{ disabled: busy }}>
+    <p>以下物品已到货，台账库存为零且没有流转记录。将按原需求数量入库，请只勾选现场现存数量与下表相符的物品。</p>
+    <div className="item-batch-choices">
+      <Checkbox className="item-batch-all" disabled={busy} checked={selected.size === rows.length}
+        indeterminate={selected.size > 0 && selected.size < rows.length}
+        onChange={e => setSelected(new Set(e.target.checked ? rows.map(row => row.id) : []))}>全选本批 {rows.length} 项</Checkbox>
+      <div className="item-batch-list" role="group" aria-label="待补录物品及本次入库数量">
+        {rows.slice((page - 1) * pageSize, page * pageSize).map(row =>
+          <Checkbox key={row.id} aria-label={`补登入库 ${row.name}`} disabled={busy} checked={selected.has(row.id)}
+            onChange={e => {
+              const checked = e.target.checked;
+              setSelected(previous => {
+                const next = new Set(previous);
+                if (checked) next.add(row.id); else next.delete(row.id);
+                return next;
+              });
+            }}>
+            <span>{row.name}{row.spec && <small>{row.spec}</small>}</span><strong>{row.quantity} {row.unit || "件"}</strong>
+          </Checkbox>)}
+      </div>
+    </div>
+    {rows.length > pageSize && <Pagination size="small" current={page} pageSize={pageSize} total={rows.length} onChange={setPage} showSizeChanger={false} />}
+    {error && <Alert type="error" showIcon message={error} />}
+  </Modal>;
 }
 
 function DeleteDialog({ choices, base, currentRows, withHistory, onClose, onDeleted }: {
@@ -99,13 +161,13 @@ function DeleteDialog({ choices, base, currentRows, withHistory, onClose, onDele
     {choices.receipt ? <p className="item-delete-file">{choices.receipt.filename} · 仅列出本次新建的物品。</p> :
       <Input aria-label="查找待删除物品" placeholder="按物品名称或规格查找" allowClear disabled={busy} value={query}
         onChange={e => { setQuery(e.target.value); setPage(1); setSelected(new Set()); }} />}
-    <div className="item-delete-choices">
-      <Checkbox className="item-delete-all" disabled={!available.length || busy} checked={!selectionChanged && available.length > 0 && chosen.length === limit}
+    <div className="item-batch-choices">
+      <Checkbox className="item-batch-all" disabled={!available.length || busy} checked={!selectionChanged && available.length > 0 && chosen.length === limit}
         indeterminate={selectionChanged || (chosen.length > 0 && chosen.length < limit)}
         onChange={e => setSelected(new Set(e.target.checked ? available.slice(0, batchLimit).map(row => row.id) : []))}>
         {available.length > batchLimit ? `选择前 ${batchLimit} 项（共 ${available.length} 项可删）` : `全选当前可删物品（${available.length} 项）`}
       </Checkbox>
-      <div className="item-delete-list" role="group" aria-label="待删除物品">
+      <div className="item-batch-list" role="group" aria-label="待删除物品">
         {pageRows.map(row => {
           const reason = blocked(row);
           return <Checkbox key={row.id} checked={selected.has(row.id)} disabled={busy || ((!!reason || selected.size >= batchLimit) && !selected.has(row.id))}

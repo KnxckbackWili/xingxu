@@ -10,10 +10,11 @@ import ItemLedgerTools from "./ItemLedgerTools";
 import "./SiteItems.css";
 
 const movementLabels: Record<string, string> = {
-  receive: "入库", borrow: "借出", return: "归还", issue: "领用",
+  arrival_receipt: "到齐入库", receive: "入库", borrow: "借出", return: "归还", issue: "领用",
   transfer: "转移", consume: "消耗", return_owner: "退还", adjust: "盘点调整",
 };
 const movementOptions = Object.entries(movementLabels).map(([value, label]) => ({ value, label }));
+const manualMovementOptions = movementOptions.filter(option => option.value !== "arrival_receipt");
 const ownershipOptions = [{ value: "company", label: "公司" }, { value: "client", label: "客户" }, { value: "third_party", label: "第三方" }];
 const categoryOptions = [
   ["equipment", "设备"], ["tool", "工具"], ["spare_part", "备件"], ["material", "材料"],
@@ -34,6 +35,14 @@ type Props = {
   only?: boolean;
   setOnly: (value: boolean) => void;
 };
+
+export async function saveItemArrival(projectId: string, item: Row, from: boolean, arrived: boolean) {
+  const updated = await patch(`/projects/${projectId}/items/${item.id}`, { arrived: { from, to: arrived } });
+  const received = updated?.arrival_received_quantity;
+  const unit = updated?.unit || item.unit || "件";
+  if (arrived && received > 0) message.success(`${item.name}已到齐，本次入库 ${received} ${unit}`);
+  else if (updated) message.success(`${item.name}${arrived ? "已到齐" : "已标为待到货"}，现场库存 ${updated.stock_quantity} ${unit}`);
+}
 
 function StockCell({ item, projectId, onRefresh }: { item: Row; projectId: string; onRefresh: Props["onRefresh"] }) {
   const pending = useRef<{ id: string; from: number; to: number }>();
@@ -75,7 +84,8 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
   const itemName = (id: string) => items.find((item) => item.id === id)?.name || "物品";
   const personName = (row: Row) => row.created_by_name || snapshot.users?.find((user) => user.id === row.created_by)?.display_name;
   const save = async (row: Row, key: string, from: any, to: any) => {
-    await patch(`${base}/items/${row.id}`, { [key]: { from, to } });
+    if (key === "arrived") await saveItemArrival(projectId, row, from, to);
+    else await patch(`${base}/items/${row.id}`, { [key]: { from, to } });
     await onRefresh();
   };
   const add = async (name: string, id: string) => {
@@ -142,7 +152,7 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
   const columns: Column[] = [
     { key: "name", title: "物品名称" }, { key: "spec", title: "规格" },
     { key: "quantity", title: "需求数量", type: "number" }, { key: "unit", title: "单位" },
-    { key: "arrived", title: "已到", mobileCompact: true, render: (row) => <CheckButton checked={row.arrived} label={`${row.name} 已到`} by={row.arrived_by_name || snapshot.users?.find((user) => user.id === row.arrived_by)?.display_name} date={row.arrived_at} onChange={(value) => save(row, "arrived", row.arrived, value)} /> },
+    { key: "arrived", title: "到齐入库", mobileCompact: true, render: (row) => <CheckButton checked={row.arrived} label={`${row.name} 已到`} by={row.arrived_by_name || snapshot.users?.find((user) => user.id === row.arrived_by)?.display_name} date={row.arrived_at} onChange={(value) => save(row, "arrived", row.arrived, value)} /> },
     { key: "stock_quantity", title: "现场库存", render: (row) => <StockCell item={row} projectId={projectId} onRefresh={onRefresh} /> },
     { key: "location", title: "现场位置" },
     { key: "movements", title: "去向与记录", render: (row) => <div className="site-item-destinations"><Button type="link" icon={<HistoryOutlined />} onClick={() => setSelectedId(row.id)}>流转记录</Button>{loans(row.id).map((loan) => <span className="secondary-text" key={loan.id}>{loan.handler} · {loan.to_location} · 未还 {loan.outstanding_quantity}{row.unit}</span>)}</div> },
@@ -190,14 +200,14 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
           { key: "location", title: "现场位置" }, { key: "custodian", title: "保管人" },
         ].map((field) => <div key={field.key}><label>{field.title}</label><EditableCell label={field.title} value={selected[field.key]} type={field.type as Column["type"]} options={field.options} onSave={(from, to) => save(selected, field.key, from, to)} /></div>)}</div>
         <div className="site-item-actions"><Button type="primary" icon={<PlusOutlined />} onClick={() => begin(selected)}>登记流转</Button><Button disabled={!selected.stock_quantity} onClick={() => begin(selected, "borrow")}>借出</Button><Button disabled={!selected.borrowed_quantity} onClick={() => begin(selected, "return", loans(selected.id)[0])}>归还</Button><Button disabled={!selected.stock_quantity} onClick={() => begin(selected, "issue")}>领用</Button></div>
-        {!movements.some((row) => row.item_id === selected.id) && <Alert type="info" showIcon message="先登记入库，或用盘点调整填写现场已有数量。" />}
+        {!selected.arrived && !movements.some(row => row.item_id === selected.id) && <Alert type="info" showIcon message="整项到齐可在台账勾选「到齐入库」，分批到货可在这里登记每次入库数量。" />}
         {renderHistory(movements.filter((row) => row.item_id === selected.id))}
       </>}
     </Drawer>
     <Modal title={`${activeItem?.name || "物品"} · 登记${movementLabels[draft?.movement_type || "receive"]}`} open={Boolean(draft)} onCancel={() => !saving && setDraft(undefined)} onOk={() => void submit()} confirmLoading={saving} okText="保存流转记录" cancelText="取消" width={660} maskClosable={false}>
       {draft && activeItem && <div className="site-movement-form">
         <p className="secondary-text">现场库存 {activeItem.stock_quantity || 0}{activeItem.unit}，借出未还 {activeItem.borrowed_quantity || 0}{activeItem.unit}</p>
-        <div className="site-form-grid"><label>流转类型<Select aria-label="流转类型" disabled={saving} value={draft.movement_type} options={movementOptions} onChange={(value) => begin(activeItem, value, value === "return" ? loans(activeItem.id)[0] : undefined)} /></label><label>发生日期<Input aria-label="发生日期" type="date" disabled={saving} value={draft.occurred_on} onChange={(event) => updateDraft({ occurred_on: event.target.value })} /></label></div>
+        <div className="site-form-grid"><label>流转类型<Select aria-label="流转类型" disabled={saving} value={draft.movement_type} options={manualMovementOptions} onChange={(value) => begin(activeItem, value, value === "return" ? loans(activeItem.id)[0] : undefined)} /></label><label>发生日期<Input aria-label="发生日期" type="date" disabled={saving} value={draft.occurred_on} onChange={(event) => updateDraft({ occurred_on: event.target.value })} /></label></div>
         {draft.movement_type === "return" && <label>关联借出记录<Select aria-label="关联借出记录" disabled={saving} placeholder="选择借出记录" value={draft.loan_id} options={loans(activeItem.id).map((loan) => ({ value: loan.id, label: `${loan.occurred_on} · ${loan.handler} · ${loan.to_location} · 未还 ${loan.outstanding_quantity}${activeItem.unit}` }))} onChange={(value) => {
           const loan = loans(activeItem.id).find((entry) => entry.id === value);
           if (loan) updateDraft({ loan_id: loan.id, quantity: loan.outstanding_quantity, from_location: loan.to_location, handler: loan.handler });

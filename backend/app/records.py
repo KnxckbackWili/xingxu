@@ -66,7 +66,7 @@ def client_id(value=None):
 def project_or_404(db, project_id, lock=False, include_deleted=False):
     if lock:
         # Take a write lock before reading business rows on SQLite, row lock on PostgreSQL.
-        db.execute(update(Project).where(Project.id == project_id).values(rev=Project.rev))
+        db.execute(update(Project).where(Project.id == project_id).values(updated_at=Project.updated_at))
     project = db.get(Project, project_id, populate_existing=True)
     if project is None or (project.deleted_at and not include_deleted):
         raise HTTPException(404, '项目不存在或已删除')

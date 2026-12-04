@@ -47,14 +47,14 @@
 
 .item-import-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 16px; background: var(--agv-bg-subtle); font-size: 13px; }
 .item-import-receipt > span, .item-delete-file { overflow-wrap: anywhere; }
-.item-delete-choices { margin: 12px 0; border: 1px solid var(--agv-border); border-radius: var(--agv-radius); overflow: hidden; }
-.item-delete-list { max-height: min(40dvh, 320px); overflow-y: auto; overscroll-behavior: contain; }
-.item-delete-choices .ant-checkbox-wrapper { width: 100%; display: flex; align-items: center; min-height: 44px; margin: 0; padding: 4px 12px; }
-.item-delete-all { background: var(--agv-bg-subtle); }
-.item-delete-list .ant-checkbox-wrapper { border-top: 1px solid var(--agv-border-soft); }
-.item-delete-list .ant-checkbox-wrapper > span:last-child { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
-.item-delete-list small { display: block; color: var(--agv-text-secondary); }
-.item-delete-list p { margin: 12px; }
+.item-batch-choices { margin: 12px 0; border: 1px solid var(--agv-border); border-radius: var(--agv-radius); overflow: hidden; }
+.item-batch-list { max-height: min(40dvh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.item-batch-choices .ant-checkbox-wrapper { width: 100%; display: flex; align-items: center; min-height: 44px; margin: 0; padding: 4px 12px; }
+.item-batch-all { background: var(--agv-bg-subtle); }
+.item-batch-list .ant-checkbox-wrapper { border-top: 1px solid var(--agv-border-soft); }
+.item-batch-list .ant-checkbox-wrapper > span:last-child { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.item-batch-list small { display: block; color: var(--agv-text-secondary); }
+.item-batch-list p { margin: 12px; }
 @media (max-width: 600px) {
   .item-import-receipt .ant-btn { min-height: 44px; }
 }

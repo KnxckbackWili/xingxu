@@ -53,7 +53,8 @@ it("确认 Excel 导入后快捷移除只使用新行的原始版本，保留更
     .mockResolvedValueOnce({ creates: 2, updates: 1, created_items: [{ id: "1", updated_at: "v1" }, { id: "3", updated_at: "v3" }] });
   vi.mocked(post).mockResolvedValueOnce({ affected: 1 });
   const items = [bolts, motor, { ...gloves, updated_at: "later" }];
-  const { container } = render(<ItemLedgerTools {...props} items={items} />);
+  const { container } = render(<ItemLedgerTools {...props} items={items}
+    movements={[...props.movements, { id: "auto", item_id: "1", movement_type: "arrival_receipt" }]} />);
   fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["demo"], "到货.xlsx")] } });
   fireEvent.click(await screen.findByRole("button", { name: "预览导入" }));
   const confirm = await screen.findByRole("button", { name: /确认导入/ });
@@ -83,4 +84,27 @@ it("超过每批上限时可选前 5000 项，也可取消个别或全部选择"
   fireEvent.click(capped);
   fireEvent.click(capped);
   expect(dialog.getByRole("button", { name: "确认删除 0 项" })).toBeDisabled();
+});
+
+it("旧已到物品按需勾选补入库，排除未到、有库存、借出或已有流转的物品", async () => {
+  const legacy = { ...bolts, arrived: true, quantity: 4.5, unit: "米", stock_quantity: 0, borrowed_quantity: 0 };
+  const items = [
+    legacy, { ...legacy, ...gloves }, { ...legacy, ...motor },
+    { ...legacy, id: "4", arrived: false }, { ...legacy, id: "5", quantity: 0 },
+    { ...legacy, id: "6", stock_quantity: 1 }, { ...legacy, id: "7", borrowed_quantity: 2 },
+    { ...legacy, id: "8", name: "已用完" },
+  ];
+  const movements = [...props.movements, { id: "a", item_id: "8", movement_type: "arrival_receipt" }];
+  vi.mocked(post).mockResolvedValueOnce({ affected: 1, rev: 2 });
+  const { rerender } = render(<ItemLedgerTools {...props} only items={items} visibleItems={[items[3]]} movements={movements} />);
+  fireEvent.click(screen.getByRole("button", { name: /已到物品补入库（2 项）/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getAllByText("4.5 米")).toHaveLength(2);
+  expect(dialog.getByRole("checkbox", { name: "补登入库 螺栓" })).toBeChecked();
+  expect(dialog.queryByRole("checkbox", { name: "补登入库 电机" })).toBeNull();
+  fireEvent.click(dialog.getByRole("checkbox", { name: "补登入库 手套" }));
+  fireEvent.click(dialog.getByRole("button", { name: "确认入库 1 项" }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith("/projects/p/items/batch-arrival-receipt", { items: [{ id: "1", updated_at: "v1" }] }));
+  rerender(<ItemLedgerTools {...props} items={[items[2],items[7]]} visibleItems={[]} movements={movements} />);
+  expect(screen.queryByRole("button", { name: /已到物品补入库/ })).toBeNull();
 });

@@ -56,7 +56,7 @@
 
 车辆、工作、资料和物品支持 `POST /projects/{id}/import/{kind}?preview=1`，multipart上传.xlsx。预览返回新增、更新、错误行、未知车型、数据样例和修订号。确认后重传同一文件，使用 `preview=0&expected_rev=<修订号>`；项目已经变化时要求重新预览。任何错误行使整批拒绝，成功时同一事务保存。可选 `add_models=true` 将未知车型加入车型库。
 
-物品导入确认成功后，`created_items` 列出本次新建物品的 `id` 和 `updated_at`，可直接用于批量删除。清理更早的导入时，可在物品台账勾选需要移除的行。每次最多 5000 件。提交时若有物品版本变化或已产生流转记录，整批停止。删除成功后可在操作记录中逐条恢复，保留期为 30 天。
+物品导入确认成功后，`created_items` 列出本次新建物品的 `id` 和 `updated_at`，可直接用于批量删除。清理更早的导入时，可在物品台账勾选需要移除的行。每次最多 5000 件。提交时若有物品版本变化或已有人工流转，整批停止。仅有系统到齐入库记录的物品仍可移除，恢复时可一并看到原入库记录。删除成功后可在操作记录中逐条恢复，保留期为 30 天。
 
 普通导入按车辆编号或清单名称匹配，工作使用阶段和名称联合匹配。表头按中文名称或字段名识别；更新只涉及文件出现的栏目。Excel限制10MB、每张表5000行及解压大小。公式单元格拒绝导入，导出所有单元格显式设为文本，防止用户内容成为公式。
 
@@ -80,11 +80,13 @@
 
 `GET/POST /projects/{pid}/items/{item_id}/movements` 查看或登记物品流转。`movement_type` 为 receive/borrow/return/issue/transfer/consume/return_owner/adjust；普通流转填 `quantity`，盘点填 `quantity_after` 和原因。借出/领用/退还必须填写 `handler`、`to_location`；归还另填 `loan_id`。`occurred_on` 为发生日期，`from_location`、`note` 为来源与说明。客户端 UUID 保证重试去重，同编号不同内容被拒绝。
 
-项目快照增加 `item_movements`，借出流水含 `returned_quantity` 和 `outstanding_quantity`。`GET /projects/{pid}/item-movements/export.xlsx` 导出完整流转台账。在物品台账点击现场库存数字，可填写盘点后的实际数量。保存时提交一条 `adjust` 流转，`expected_stock_quantity` 传入开始编辑时的库存，`quantity_after` 传入盘点结果。期间库存发生变化会返回 409，并带回当前数量供核对。勾选到货只更新到货状态。借出和归还通过相应流转登记。转移须覆盖全部现场库存，部分放到其他位置应另建台账。
+项目快照增加 `item_movements`，借出流水含 `returned_quantity` 和 `outstanding_quantity`。`GET /projects/{pid}/item-movements/export.xlsx` 导出完整流转台账。在物品台账点击现场库存数字，可填写盘点后的实际数量。保存时提交一条 `adjust` 流转，`expected_stock_quantity` 传入开始编辑时的库存，`quantity_after` 传入盘点结果。期间库存发生变化会返回 409，并带回当前数量供核对。勾选到齐会按已登记的入库情况补足需求数量，系统将本次补入的数量记为 `arrival_receipt` 流水。取消勾选保留入库和后续借领记录。Excel 导入按物品在本次导入中的最终到货状态处理。借出和归还通过相应流转登记。转移须覆盖全部现场库存，部分放到其他位置应另建台账。
 
 新建 `document` 资料清单时若未提供文件要求，会保存一份同名资料。`PATCH files=[]` 会拒绝并提示至少保留一份；旧数据中的空数组仍按原值读取并兼容生成同名资料。整项编辑可以一次提交多个字段，任何一项原值冲突都不会部分写入。
 
 移动上级或重命名时，清理子树中复制自原父项的冗余 `stage` 并记录审计；不同的自定义阶段保留。空阶段沿父项继承，有子项的根事项可用名称作为默认分组。
+
+历史已到物品可以使用 `POST /projects/{pid}/items/batch-arrival-receipt` 补入库。提交 `items: [{id, updated_at}]`，在同一项目内处理勾选的旧记录。物品需已有到货标记、需求数量大于零，且现场库存、借出数量均为零并无流转流水。
 
 ## 进退场、逐项点检与参数备份
 

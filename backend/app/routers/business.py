@@ -16,6 +16,7 @@ from app.models import (Project, ProjectStep, Vehicle, VehicleMark, VehicleRecor
 from app.records import (KIND_MODELS, FIELDS, serialize, client_id, project_or_404, touch_project,
                          add_log, commit, validate_values, check_vehicle, ensure_restorable, apply_patch)
 from app.services.gaps import calculate_gaps
+from app.services.item_stock import receive_arrival
 from app.time_utils import utcnow, today_in
 from app.config import TIMEZONE
 
@@ -399,6 +400,9 @@ def create_record(project_id: str, kind: str, payload: dict = Body(...), db: Ses
         from app.services.template_tree import sync_vehicle_documents
         sync_vehicle_documents(db, project, row, user)
     add_log(db, user, project_id, kind, row, 'create', new=values)
+    if kind == 'items' and row.arrived:
+        db.flush()  # Apply item defaults, including the demand and stock quantities.
+        receive_arrival(db, user, row, no_history=True)
     touch_project(db, project)
     commit(db)
     return serialize(row)
@@ -409,10 +413,22 @@ def create_record(project_id: str, kind: str, payload: dict = Body(...), db: Ses
 def patch_record(project_id: str, kind: str, row_id: str, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_user)):
     project = _project_write(db, user, project_id)
     row = _get_row(db, project_id, kind, row_id)
-    if apply_patch(db, user, project_id, kind, row, payload):
+    arrival_requested = kind == 'items' and 'arrived' in payload
+    was_arrived = row.arrived if arrival_requested else False
+    backfill = arrival_requested and payload['arrived'] == {'from': True, 'to': True}
+    if backfill and not was_arrived:
+        raise HTTPException(409, '此物品当前为待到货，请刷新后核对')
+    changed = apply_patch(db, user, project_id, kind, row, payload)
+    received = 0
+    if arrival_requested and row.arrived and (not was_arrived or backfill):
+        received = receive_arrival(db, user, row, unrecorded_only=backfill)
+    if changed or received:
         touch_project(db, project)
     commit(db)
-    return serialize(row)
+    result = serialize(row)
+    if arrival_requested:
+        result['arrival_received_quantity'] = received
+    return result
 
 
 @router.delete('/projects/{project_id}/{kind}/{row_id}')

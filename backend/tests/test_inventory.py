@@ -267,3 +267,134 @@ def test_bulk_delete_validates_every_item_before_writing(client):
     assert response.status_code == 409 and '流转' in response.json()['detail']
     assert snapshot(client, pid)['rev'] == with_stock['rev'] == before['rev'] + 1
     assert len(snapshot(client, pid)['items']) == 2
+
+
+def test_arrival_checkbox_receives_outstanding_quantity_once(client, employee_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    pid, iid = setup_item(client)
+    path = f'/api/projects/{pid}/items/{iid}'
+    assert record(client, pid, iid, 'receive', 4).status_code == 201
+    assert record(client, pid, iid, 'borrow', 1, handler='王工', to_location='一线').status_code == 201
+    assert record(client, pid, iid, 'consume', 1).status_code == 201
+    before = snapshot(client, pid)
+    barrier = Barrier(2)
+
+    def confirm(api):
+        barrier.wait()
+        return api.patch(path, json={'arrived': {'from': False, 'to': True}})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(confirm, (client, employee_client)))
+    assert all(r.status_code == 200 for r in responses)
+    arrived = snapshot(client, pid)
+    row = arrived['items'][0]
+    assert row['arrived'] and row['arrived_by'] and row['arrived_at']
+    assert (row['quantity'], row['stock_quantity'], row['borrowed_quantity']) == (10, 8, 1)
+    assert arrived['rev'] == before['rev'] + 1
+    added, = (r for r in arrived['item_movements'] if r['movement_type'] == 'arrival_receipt')
+    assert (added['quantity'], added['balance_after'], added['borrowed_after']) == (6, 8, 1)
+    logs = client.get('/api/history', params={'project_id': pid}).json()
+    assert len([e for e in logs if e['kind'] == 'item-movements' and e['row_id'] == added['id']]) == 1
+
+    assert client.patch(path, json={'arrived': False}).status_code == 200
+    assert stock(client, pid) == (8, 1)
+    assert record(client, pid, iid, 'consume', 2).status_code == 201
+    assert client.patch(path, json={'arrived': True}).status_code == 200
+    assert stock(client, pid) == (6, 1)
+    assert [r['id'] for r in snapshot(client, pid)['item_movements']
+            if r['movement_type'] == 'arrival_receipt'] == [added['id']]
+
+
+def test_arrival_preserves_previous_inventory_adjustment_and_receipts(client):
+    pid, iid = setup_item(client)
+    assert record(client, pid, iid, 'adjust', quantity_after=5, note='实盘开账').status_code == 201
+    assert record(client, pid, iid, 'receive', 2).status_code == 201
+    assert record(client, pid, iid, 'adjust', quantity_after=4, note='发现损耗').status_code == 201
+    assert client.patch(f'/api/projects/{pid}/items/{iid}', json={'arrived': True}).status_code == 200
+    row = snapshot(client, pid)['items'][0]
+    assert (row['stock_quantity'], row['quantity']) == (7, 10)
+    receipts = [r for r in snapshot(client, pid)['item_movements'] if r['movement_type'] == 'arrival_receipt']
+    assert [r['quantity'] for r in receipts] == [3]
+
+
+def test_explicit_legacy_arrival_backfill_preserves_history(client, db):
+    from app.models import Item
+    from app.time_utils import utcnow
+
+    pid, iid = setup_item(client, quantity=7.5)
+    old = db.get(Item, iid)
+    old.arrived = True
+    old.arrived_at = utcnow()
+    db.commit()
+    before = snapshot(client, pid)
+    assert before['items'][0]['stock_quantity'] == 0 and before['item_movements'] == []
+    foreign_pid, _ = setup_item(client)
+    patch = {'arrived': {'from': True, 'to': True}}
+    assert client.patch(f'/api/projects/{foreign_pid}/items/{iid}', json=patch).status_code == 404
+    assert snapshot(client, pid) == before
+    path = f'/api/projects/{pid}/items/{iid}'
+    assert client.patch(path, json=patch).status_code == 200
+    after = snapshot(client, pid)
+    assert after['rev'] == before['rev'] + 1
+    assert after['items'][0]['arrived_at'] == before['items'][0]['arrived_at']
+    assert after['items'][0]['stock_quantity'] == 7.5 and len(after['item_movements']) == 1
+    assert client.patch(path, json=patch).status_code == 200
+    repeated = snapshot(client, pid)
+    for field in ('items', 'item_movements', 'rev'):
+        assert repeated[field] == after[field]
+    assert record(client, pid, iid, 'consume', 7.5).status_code == 201
+    empty = snapshot(client, pid)
+    assert client.patch(path, json=patch).status_code == 200
+    repeated = snapshot(client, pid)
+    for field in ('items', 'item_movements', 'rev'):
+        assert repeated[field] == empty[field]
+
+
+def test_creating_already_arrived_item_records_stock_once(client):
+    pid, iid = setup_item(client, arrived=True, quantity=1.25)
+    snap = snapshot(client, pid)
+    assert (snap['items'][0]['stock_quantity'], snap['items'][0]['quantity']) == (1.25, 1.25)
+    assert len(snap['item_movements']) == 1
+    repeat = client.post(f'/api/projects/{pid}/items', json={
+        'id': iid, 'name': '工具箱', 'arrived': True, 'quantity': 1.25,
+    })
+    assert repeat.status_code == 201
+    assert snapshot(client, pid) == snap
+
+
+def test_batch_backfill_is_atomic_and_does_not_duplicate_receipts(client, db):
+    from app.models import Item
+
+    pid, first = setup_item(client, quantity=2)
+    second_response = client.post(f'/api/projects/{pid}/items', json={'name': '备件', 'quantity': 5})
+    assert second_response.status_code == 201
+    second = second_response.json()['id']
+    for iid in (first, second):
+        db.get(Item, iid).arrived = True  # Simulate records from before automatic arrival receipts.
+    db.commit()
+
+    url = f'/api/projects/{pid}/items/batch-arrival-receipt'
+    def selection():
+        return {'items': [{'id': row['id'], 'updated_at': row['updated_at']} for row in snapshot(client, pid)['items']]}
+
+    stale = selection()
+    patch = {'note': {'from': '', 'to': '其他人刚核对过'}}
+    assert client.patch(f'/api/projects/{pid}/items/{second}', json=patch).status_code == 200
+    unchanged = snapshot(client, pid)
+    assert client.post(url, json=stale).status_code == 409
+    assert snapshot(client, pid) == unchanged
+    fresh = selection()
+    success = client.post(url, json=fresh)
+    assert success.status_code == 200, success.text
+    assert success.json()['affected'] == 2
+    after = snapshot(client, pid)
+    assert after['rev'] == unchanged['rev'] + 1
+    assert {r['item_id']:r['quantity'] for r in after['item_movements']} == {first: 2, second: 5}
+    assert {r['id']:r['stock_quantity'] for r in after['items']} == {first: 2, second: 5}
+    retry = client.post(url, json=fresh)
+    assert retry.status_code == 200 and retry.json()['affected'] == 0
+    repeated = snapshot(client, pid)
+    for field in ('items', 'item_movements', 'rev'):
+        assert repeated[field] == after[field]
