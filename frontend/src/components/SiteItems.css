@@ -4,6 +4,8 @@
 .site-items > .site-movement-filters, .site-items > .site-movements { margin-inline: 16px; }
 .site-items > .site-movement-filters { margin-top: 12px; }
 .site-item-balance, .site-item-destinations { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.site-item-balance .cell-button { border-color: var(--agv-border); color: var(--agv-primary); font-weight: 600; padding-inline: 10px; }
+.site-item-balance .cell-button:hover, .site-item-balance .cell-button:focus-visible { border-color: var(--agv-primary); background: var(--agv-primary-soft); }
 .site-item-destinations .ant-btn { padding-left: 0; }
 .site-item-destinations > span { font-size: 12px; }
 .site-item-summary { padding: 16px; background: var(--agv-bg-subtle); border-radius: var(--agv-radius); justify-content: space-between; margin-bottom: 16px; }

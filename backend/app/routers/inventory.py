@@ -73,6 +73,7 @@ class MovementBody(BaseModel):
     movement_type: Literal['receive', 'borrow', 'return', 'issue', 'transfer', 'consume', 'return_owner', 'adjust']
     quantity: float = Field(default=0, ge=0, le=1_000_000_000)
     quantity_after: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    expected_stock_quantity: float | None = Field(default=None, ge=0, le=1_000_000_000)
     loan_id: str | None = None
     from_location: str = Field(default='', max_length=200)
     to_location: str = Field(default='', max_length=200)
@@ -80,7 +81,7 @@ class MovementBody(BaseModel):
     occurred_on: date | None = None
     note: str = Field(default='', max_length=10000)
 
-    @field_validator('quantity', 'quantity_after', mode='before')
+    @field_validator('quantity', 'quantity_after', 'expected_stock_quantity', mode='before')
     @classmethod
     def numeric_quantity(cls, value):
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
@@ -156,6 +157,8 @@ def create_movement(project_id: str, item_id: str, body: MovementBody,
     recheck_user(db, user)
     item = _item(db, project_id, item_id)
     identifier = client_id(body.id)
+    if body.expected_stock_quantity is not None and body.movement_type != 'adjust':
+        raise HTTPException(422, '只有盘点调整可以填写现场库存原值')
     if body.loan_id:
         body.loan_id = client_id(body.loan_id)
     prior = db.get(ItemMovement, identifier)
@@ -210,6 +213,12 @@ def create_movement(project_id: str, item_id: str, body: MovementBody,
     elif kind == 'adjust':
         if body.quantity_after is None or not body.note:
             raise HTTPException(422, '盘点调整须填写调整后库存和调整原因')
+        if body.expected_stock_quantity is not None and _decimal(body.expected_stock_quantity) != before:
+            last_editor = db.query(User.display_name).join(ItemMovement, ItemMovement.created_by == User.id).filter(
+                ItemMovement.item_id == item.id, ItemMovement.movement_type != 'transfer', ItemMovement.quantity > 0,
+            ).order_by(ItemMovement.created_at.desc(), ItemMovement.id.desc()).limit(1).scalar()
+            raise HTTPException(409, {'field': 'stock_quantity', 'current': float(before),
+                                      'changed_by': last_editor or '其他成员', 'message': '现场库存已变化，请核对最新数量'})
         after = _decimal(body.quantity_after)
         quantity = abs(after - before)
         destination = destination or item.location
@@ -232,7 +241,7 @@ def create_movement(project_id: str, item_id: str, body: MovementBody,
     db.add(movement)
     log = add_log(db, user, project_id, 'item-movements', movement, 'create',
                  new={'item_id': item_id, 'movement_type': kind, 'quantity': float(quantity),
-                      'balance_after': float(after), 'borrowed_after': float(borrowed_after),
+                      'balance_before': float(before), 'balance_after': float(after), 'borrowed_after': float(borrowed_after),
                       'from_location': source, 'to_location': destination, 'handler': handler,
                       'loan_id': body.loan_id, 'occurred_on': movement.occurred_on, 'note': body.note})
     log.row_label = item.name

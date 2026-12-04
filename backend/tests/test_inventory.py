@@ -93,6 +93,41 @@ def test_stock_initialization_adjustment_and_read_only_balances(client):
     assert stock(client, pid) == (0, 0)
 
 
+def test_edit_stock_from_ledger_detects_changes_and_preserves_loans(client, employee_client):
+    pid, iid = setup_item(client)
+    path = f'/api/projects/{pid}/items/{iid}/movements'
+    assert record(client, pid, iid, 'receive', 10).status_code == 201
+    edit = {'id': str(uuid4()), 'movement_type': 'adjust', 'expected_stock_quantity': 10,
+            'quantity_after': 5.5, 'note': '物品台账修改现场库存'}
+    assert record(employee_client, pid, iid, 'borrow', 3, handler='张工', to_location='A区').status_code == 201
+    before = snapshot(client, pid)
+    conflict = client.post(path, json=edit)
+    assert conflict.status_code == 409
+    detail = conflict.json()['detail']
+    assert (detail['field'], detail['current'], detail['changed_by']) == ('stock_quantity', 7, '测试员工')
+    assert snapshot(client, pid) == before
+
+    edit['expected_stock_quantity'] = detail['current']
+    saved = client.post(path, json=edit)
+    assert saved.status_code == 201 and saved.json()['accepted'] is True
+    assert stock(client, pid) == (5.5, 3)
+    assert saved.json()['rev'] == before['rev'] + 1
+    assert saved.json()['movement']['note'] == edit['note']
+    assert record(employee_client, pid, iid, 'receive', 1).status_code == 201
+    before_retry = snapshot(client, pid)
+    retry = client.post(path, json=edit)
+    assert retry.status_code == 201 and retry.json()['accepted'] is False
+    assert snapshot(client, pid) == before_retry
+    assert stock(client, pid) == (6.5, 3)
+    cleared = client.post(path, json={**edit, 'id': str(uuid4()), 'expected_stock_quantity': 6.5, 'quantity_after': 0})
+    assert cleared.status_code == 201
+    row = cleared.json()['item']
+    assert (row['stock_quantity'], row['borrowed_quantity'], row['quantity']) == (0, 3, 10)
+    logs = client.get('/api/history', params={'project_id': pid}).json()
+    adjustment = next(log['new_value'] for log in logs if log['row_id'] == edit['id'])
+    assert (adjustment['balance_before'], adjustment['balance_after']) == (7, 5.5)
+
+
 def test_transfers_preserve_borrower_destination_and_require_full_stock(client):
     pid, iid = setup_item(client)
     record(client, pid, iid, 'receive', 10)
@@ -155,6 +190,8 @@ def test_outgoing_people_and_destination_are_required(client, kind):
     {'quantity': True}, {'quantity': '2'}, {'quantity': -1}, {'quantity': 0},
     {'quantity': 1_000_000_001}, {'quantity': 1, 'loan_id': str(uuid4())},
     {'quantity': 1, 'quantity_after': 2}, {'quantity': 1, 'occurred_on': 'invalid'},
+    {'quantity': 1, 'expected_stock_quantity': 0},
+    {'movement_type': 'adjust', 'quantity_after': 2, 'note': '盘点', 'expected_stock_quantity': True},
 ])
 def test_invalid_movement_does_not_change_revision(client, values):
     pid, iid = setup_item(client)

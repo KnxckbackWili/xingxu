@@ -35,6 +35,27 @@ type Props = {
   setOnly: (value: boolean) => void;
 };
 
+function StockCell({ item, projectId, onRefresh }: { item: Row; projectId: string; onRefresh: Props["onRefresh"] }) {
+  const pending = useRef<{ id: string; from: number; to: number }>();
+  const saveStock = async (from: number, to: number) => {
+    if (pending.current?.from !== from || pending.current.to !== to) {
+      pending.current = { id: uuid(), from, to };
+    }
+    await post(`/projects/${projectId}/items/${item.id}/movements`, {
+      id: pending.current.id, movement_type: "adjust", expected_stock_quantity: from,
+      quantity_after: to, note: "在物品台账直接修改现场库存",
+    });
+    await onRefresh();
+    pending.current = undefined;
+  };
+  return <div className="site-item-balance">
+    <EditableCell label={`${item.name}现场库存`} value={item.stock_quantity ?? 0}
+      type="number" numberRange={{ min: 0, max: 1_000_000_000 }}
+      formatText={value => `${value} ${item.unit}`.trimEnd()} onSave={saveStock} />
+    {item.borrowed_quantity > 0 && <Tag color="orange">借出未还 {item.borrowed_quantity} {item.unit}</Tag>}
+  </div>;
+}
+
 export default function SiteItems({ snapshot, projectId, onRefresh, only = false, setOnly }: Props) {
   const [view, setView] = useState<string>("items");
   const [selectedId, setSelectedId] = useState<string>();
@@ -122,7 +143,7 @@ export default function SiteItems({ snapshot, projectId, onRefresh, only = false
     { key: "name", title: "物品名称" }, { key: "spec", title: "规格" },
     { key: "quantity", title: "需求数量", type: "number" }, { key: "unit", title: "单位" },
     { key: "arrived", title: "已到", mobileCompact: true, render: (row) => <CheckButton checked={row.arrived} label={`${row.name} 已到`} by={row.arrived_by_name || snapshot.users?.find((user) => user.id === row.arrived_by)?.display_name} date={row.arrived_at} onChange={(value) => save(row, "arrived", row.arrived, value)} /> },
-    { key: "stock_quantity", title: "现场库存 / 借出", render: (row) => <div className="site-item-balance"><strong>{row.stock_quantity || 0} {row.unit}</strong>{row.borrowed_quantity > 0 && <Tag color="orange">借出未还 {row.borrowed_quantity}</Tag>}</div> },
+    { key: "stock_quantity", title: "现场库存", render: (row) => <StockCell item={row} projectId={projectId} onRefresh={onRefresh} /> },
     { key: "location", title: "现场位置" },
     { key: "movements", title: "去向与记录", render: (row) => <div className="site-item-destinations"><Button type="link" icon={<HistoryOutlined />} onClick={() => setSelectedId(row.id)}>流转记录</Button>{loans(row.id).map((loan) => <span className="secondary-text" key={loan.id}>{loan.handler} · {loan.to_location} · 未还 {loan.outstanding_quantity}{row.unit}</span>)}</div> },
     { key: "note", title: "备注" },

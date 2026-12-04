@@ -25,6 +25,7 @@ export function EditableCell({
   placeholder = "点击填写",
   formatText,
   type = "text",
+  numberRange,
   options = [],
   saveOnSelect = false,
   customOption,
@@ -35,6 +36,7 @@ export function EditableCell({
   placeholder?: string;
   formatText?: (text: string) => string;
   type?: Column["type"] | "textarea";
+  numberRange?: { min: number; max: number };
   options?: Column["options"];
   saveOnSelect?: boolean;
   customOption?: { value: string; label: string; placeholder: string; parse: (input: string) => string };
@@ -66,6 +68,12 @@ export function EditableCell({
   const save = async (forceFrom?: any, nextDraft = draft) => {
     if (busy.current || canceled.current || conflictOpen.current) return;
     let to = type === "number" ? Number(nextDraft) : nextDraft;
+    if (numberRange && (!nextDraft.trim() || typeof to !== "number" ||
+      !Number.isFinite(to) || to < numberRange.min || to > numberRange.max)) {
+      setError(`请输入 ${numberRange.min} 到 ${numberRange.max} 之间的数量`);
+      setStatus("error");
+      return;
+    }
     if (enteringCustom && customOption) {
       try { to = customOption.parse(nextDraft); }
       catch (failure) {
@@ -93,7 +101,7 @@ export function EditableCell({
       setError("");
     } catch (e) {
       setStatus("error");
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.detail && typeof e.detail === "object" && "current" in e.detail) {
         const detail = e.detail;
         // Modal autofocus blurs the editor after this request settles.
         // Keep autosave blocked until a person resolves the conflict.
@@ -214,7 +222,8 @@ export function EditableCell({
           ) : type === "textarea" ? (
             <Input.TextArea {...inputProps} autoSize={{minRows: 2, maxRows: 8}} title="Enter 保存，Shift + Enter 换行" />
           ) : (
-            <Input {...inputProps} type={type === "number" ? "number" : "text"} />
+            <Input {...inputProps} type={type === "number" ? "number" : "text"}
+              {...(numberRange && { min: numberRange.min, max: numberRange.max, step: "any" })} />
           )}{" "}
           {status === "error" && (
             <Button

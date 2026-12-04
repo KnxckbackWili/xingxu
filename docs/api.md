@@ -80,7 +80,7 @@
 
 `GET/POST /projects/{pid}/items/{item_id}/movements` 查看或登记物品流转。`movement_type` 为 receive/borrow/return/issue/transfer/consume/return_owner/adjust；普通流转填 `quantity`，盘点填 `quantity_after` 和原因。借出/领用/退还必须填写 `handler`、`to_location`；归还另填 `loan_id`。`occurred_on` 为发生日期，`from_location`、`note` 为来源与说明。客户端 UUID 保证重试去重，同编号不同内容被拒绝。
 
-项目快照增加 `item_movements`，借出流水含 `returned_quantity` 和 `outstanding_quantity`。`GET /projects/{pid}/item-movements/export.xlsx` 导出完整流转台账。库存不允许直接编辑，也不随需求数量或到货勾选变化；转移须覆盖全部现场库存，部分放到其他位置应另建台账。
+项目快照增加 `item_movements`，借出流水含 `returned_quantity` 和 `outstanding_quantity`。`GET /projects/{pid}/item-movements/export.xlsx` 导出完整流转台账。在物品台账点击现场库存数字，可填写盘点后的实际数量。保存时提交一条 `adjust` 流转，`expected_stock_quantity` 传入开始编辑时的库存，`quantity_after` 传入盘点结果。期间库存发生变化会返回 409，并带回当前数量供核对。勾选到货只更新到货状态。借出和归还通过相应流转登记。转移须覆盖全部现场库存，部分放到其他位置应另建台账。
 
 新建 `document` 资料清单时若未提供文件要求，会保存一份同名资料。`PATCH files=[]` 会拒绝并提示至少保留一份；旧数据中的空数组仍按原值读取并兼容生成同名资料。整项编辑可以一次提交多个字段，任何一项原值冲突都不会部分写入。
 
