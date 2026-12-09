@@ -271,14 +271,17 @@ function ProjectSummary({ project, onEditStatus, onSaved, personnelSuggestions }
     <article className="overview-project" aria-label={project.name}>
       <div className="overview-line">
         <div className="overview-project-heading">
-          <Link className="overview-project-link" aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
+          {/* Only the name is a link: customer and contract number stay plain text so they can be selected and copied. */}
+          <div className="overview-project-link">
             <span className="overview-identity">
-              <strong>{project.name}</strong>
+              <Link aria-label={`打开${project.name}`} to={`/projects/${project.id}/plan`}>
+                <strong>{project.name}</strong>
+              </Link>
               {(project.customer || project.contract_no) && (
                 <small>{[project.customer, project.contract_no].filter(Boolean).join(" · ")}</small>
               )}
             </span>
-          </Link>
+          </div>
           <OverviewFields project={project} onEditStatus={onEditStatus} onSaved={onSaved} personnelSuggestions={personnelSuggestions} />
         </div>
         <ProjectContext project={project} onSaved={onSaved} />

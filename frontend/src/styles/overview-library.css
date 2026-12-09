@@ -234,6 +234,7 @@
   overflow-wrap: anywhere;
 }
 
+.overview-identity a { justify-self: start; color: inherit; }
 .overview-identity strong {
   font-size: 15px;
   line-height: 1.45;
@@ -241,6 +242,7 @@
 
 .overview-identity small {
   color: var(--agv-text-secondary);
+  user-select: text;
   font-size: 12px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
@@ -290,7 +292,7 @@
   color: var(--agv-success);
 }
 
-.overview-project-link:hover strong,
+.overview-identity a:hover strong,
 .overview-metric:hover .metric-value {
   color: var(--agv-link);
   text-decoration: underline;

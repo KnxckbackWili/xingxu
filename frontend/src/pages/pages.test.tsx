@@ -140,6 +140,9 @@ describe("主要页面", () => {
     const projectLinks = screen.getAllByRole("link", { name: "打开测试项目" });
     expect(projectLinks[0]).toHaveAttribute("href", "/projects/p/plan");
     expect(projectLinks[0]).toHaveTextContent("测试项目");
+    // The contract number is plain text beside the link so it can be selected and copied.
+    const identity = screen.getAllByText("测试客户 · HT-1")[0];
+    expect(identity.closest("a")).toBeNull();
     const detailsButton = screen.getAllByRole("button", { name: "查看测试项目待办明细" })[0];
     expect(detailsButton).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(detailsButton);
