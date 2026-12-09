@@ -10,8 +10,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle(Program.ProductName)]
 [assembly: AssemblyProduct(Program.ProductName)]
-[assembly: AssemblyVersion("4.0.1.0")]
-[assembly: AssemblyFileVersion("4.0.1.0")]
+[assembly: AssemblyVersion("4.0.2.0")]
+[assembly: AssemblyFileVersion("4.0.2.0")]
 
 internal static class Program
 {
@@ -95,6 +95,10 @@ internal sealed class WorkspaceWindow : Form
         var core = browser.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
+        // WebView2 ships with password saving off; turn it on so the login page offers to remember
+        // the account in this client's own profile, the same way Edge does.
+        core.Settings.IsPasswordAutosaveEnabled = true;
+        core.Settings.IsGeneralAutofillEnabled = true;
         core.NavigationStarting += (sender, args) =>
         {
             if (!Program.IsWorkspaceUrl(args.Uri)) args.Cancel = true;
