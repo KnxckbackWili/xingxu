@@ -45,6 +45,7 @@ import { ProjectAcceptanceDate } from "../components/ProjectAcceptanceDate";
 import { usualPersonnelNames } from "../components/Person";
 import { ProjectPersonnel, ProjectPersonnelField, personnelError, personnelNames } from "../components/ProjectPersonnel";
 import { ProjectVisas } from "../components/ProjectVisas";
+import { ProjectCopyButton } from "../components/ProjectCopy";
 import { IssuesOverview } from "../components/IssuePartyFilter";
 import "../styles/overview-library.css";
 export function ProjectCreate({
@@ -258,6 +259,7 @@ function ProjectContext({ project, onSaved }: OverviewRowProps) {
     {totalVehicles > 0 && (project.totals.vehicle_steps > 0
       ? <span>车辆环节办齐 <b>{totalVehicles - (project.gaps?.vehicles || 0)} / {totalVehicles}</b> 台</span>
       : <span>车辆 <b>{totalVehicles}</b> 台</span>)}
+    <ProjectCopyButton project={project} />
   </div>;
 }
 

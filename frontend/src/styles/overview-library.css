@@ -183,6 +183,24 @@
   font: inherit;
   cursor: pointer;
 }
+.overview-copy {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: var(--agv-radius);
+  padding: 2px 6px;
+  background: transparent;
+  color: var(--agv-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.overview-copy:hover { color: var(--agv-link); background: var(--agv-bg-subtle); }
+.overview-copy:focus-visible { outline: 2px solid var(--agv-primary); outline-offset: 2px; }
 .overview-closed-project { padding: 10px 16px; margin-bottom: 8px; background: var(--agv-bg-container); border-radius: var(--agv-radius); }
 .overview-closed-title { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--agv-text); }
 .overview-closed-title > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
@@ -476,7 +494,7 @@
 
   .overview-context { gap: 4px 12px; }
   .overview-status-button, .overview-status-choices button { min-height: 44px; }
-  .overview-project-note .edit-cell, .overview-project-note .cell-button, .overview-note-toggle { min-height: 44px; }
+  .overview-project-note .edit-cell, .overview-project-note .cell-button, .overview-note-toggle, .overview-copy { min-height: 44px; }
   .overview-project-note.has-note { grid-template-columns: auto minmax(0, 1fr); }
   .overview-note-toggle { grid-column: 2; justify-self: start; }
 
