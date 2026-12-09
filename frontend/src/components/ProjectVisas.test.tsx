@@ -126,3 +126,30 @@ it("跨过本地到期日午夜自动更新，在后台跨天后重新聚焦也�
     expect(summary).toHaveTextContent("李工 已过期 1 天");
   } finally { vi.useRealTimers(); }
 });
+
+it("签证过期满一周后自动关闭：摘要不再提醒，详情列表仍保留并标为已关闭", () => {
+  const day = (n: number) => dayjs().add(n, "day").format("YYYY-MM-DD");
+  const rows: VisaRecord[] = [
+    {...pending, status: "免签", valid_until: day(-6)},
+    {...pending, person: "李工", status: "已出签", valid_until: day(-7)},
+    {...pending, person: "张工", status: "办理中", valid_until: null},
+  ];
+  render(<ProjectVisas project={{...project, visa_records: rows}} compact onSaved={vi.fn()} />);
+  const summary = screen.getByRole("button", {name: /签证情况/});
+  expect(summary).toHaveTextContent("陆晨 已过期 6 天");
+  expect(summary).toHaveTextContent("张工 办理中");
+  expect(summary).not.toHaveTextContent("李工");
+  fireEvent.click(summary);
+  const closed = within(screen.getByRole("list", {name: "签证记录"})).getByRole("button", {name: "编辑李工前往匈牙利的签证"});
+  expect(closed).toHaveTextContent("已关闭");
+});
+
+it("全部签证都已关闭时总览只保留登记入口，点开仍能看到原记录", () => {
+  const old = dayjs().subtract(10, "day").format("YYYY-MM-DD");
+  const rows: VisaRecord[] = [{...pending, status: "已出签", valid_until: old}];
+  const {rerender} = render(<ProjectVisas project={{...project, visa_records: rows}} compact onSaved={vi.fn()} />);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  rerender(<ProjectVisas project={{...project, visa_records: rows}} compact showEmpty onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", {name: "海外项目的签证情况，登记签证"}));
+  expect(screen.getByRole("button", {name: "编辑陆晨前往匈牙利的签证"})).toHaveTextContent("已关闭");
+});

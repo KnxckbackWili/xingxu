@@ -9,21 +9,34 @@ import "./project-visas.css";
 
 type Props = { project: Project; onSaved: (project: Project) => void; compact?: boolean };
 type EditSession = { base: VisaRecord[]; original?: VisaRecord };
-type DisplayStatus = VisaRecord["status"] | "已过期";
+type DisplayStatus = VisaRecord["status"] | "已过期" | "已关闭";
 const emptyRecord: VisaRecord = {person: "", destination: "", status: "待办理", valid_until: null};
+/** 过期满这么多天后不再提醒；记录仍保留，可在签证列表中查看或编辑。 */
+export const VISA_CLOSE_AFTER_DAYS = 7;
 
-function statusOn(row: VisaRecord, today: string): DisplayStatus {
-  return (row.status === "已出签" || row.status === "免签") && row.valid_until && row.valid_until < today ? "已过期" : row.status;
+function daysUntil(row: VisaRecord, today: string) {
+  return row.valid_until ? (Date.parse(row.valid_until + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000 : null;
 }
 
-function visaTimeLabel(row: VisaRecord, today: string) {
+function statusOn(row: VisaRecord, today: string): DisplayStatus {
+  if (row.status !== "已出签" && row.status !== "免签") return row.status;
+  const days = daysUntil(row, today);
+  if (days === null || days >= 0) return row.status;
+  return -days >= VISA_CLOSE_AFTER_DAYS ? "已关闭" : "已过期";
+}
+
+export function isVisaClosed(row: VisaRecord, today: string) {
+  return statusOn(row, today) === "已关闭";
+}
+
+export function visaTimeLabel(row: VisaRecord, today: string) {
   if (!row.valid_until) return row.status === "已出签" ? "未填有效期" : row.status;
-  const days = (Date.parse(row.valid_until + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000;
+  const days = daysUntil(row, today)!;
   if (days === 0) return "今天到期";
   return days < 0 ? `已过期 ${-days} 天` : `剩 ${days} 天`;
 }
 
-function useVisaToday(records: VisaRecord[]) {
+export function useVisaToday(records: VisaRecord[]) {
   const [today, setToday] = useState(() => dayjs().format("YYYY-MM-DD"));
   const hasDates = records.some(row => row.valid_until);
   useEffect(() => {
@@ -178,13 +191,15 @@ export function ProjectVisas({project, compact, onSaved, showEmpty = false}: Pro
   const [open, setOpen] = useState(false);
   const records = project.visa_records ?? [];
   const today = useVisaToday(records);
-  if (compact && !records.length && !showEmpty && !open) return null;
+  // 过期满一周的签证自动关闭：摘要不再显示，详情列表中仍可查看。
+  const shown = records.filter(row => !isVisaClosed(row, today));
+  if (compact && !shown.length && !showEmpty && !open) return null;
   return <>
-    <button type="button" className={`project-visas${compact ? " is-compact" : ""}${records.length ? "" : " is-empty"}`}
-      aria-label={records.length ? undefined : `${project.name}的签证情况，登记签证`}
+    <button type="button" className={`project-visas${compact ? " is-compact" : ""}${shown.length ? "" : " is-empty"}`}
+      aria-label={shown.length ? undefined : `${project.name}的签证情况，登记签证`}
       onClick={() => setOpen(true)}>
-      {(!compact || records.length > 0) && <span className="visa-label"><GlobalOutlined aria-hidden />签证情况</span>}
-      {!records.length ? <span className="visa-empty"><PlusOutlined aria-hidden />登记签证</span> : records.map(row =>
+      {(!compact || shown.length > 0) && <span className="visa-label"><GlobalOutlined aria-hidden />签证情况</span>}
+      {!shown.length ? <span className="visa-empty"><PlusOutlined aria-hidden />登记签证</span> : shown.map(row =>
         <span key={JSON.stringify([row.person, row.destination])} className="visa-person-summary visa-status" data-status={statusOn(row, today)}>
           <strong>{row.person}</strong>{" "}<span>{visaTimeLabel(row, today)}</span>
         </span>)}
